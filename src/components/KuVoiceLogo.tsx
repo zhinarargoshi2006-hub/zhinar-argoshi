@@ -8,6 +8,7 @@ export interface KuVoiceLogoProps {
   className?: string;
   glow?: boolean;
   showFlag?: boolean;
+  theme?: 'dark' | 'light' | 'auto';
 }
 
 export const KuVoiceLogo: React.FC<KuVoiceLogoProps> = ({
@@ -16,6 +17,7 @@ export const KuVoiceLogo: React.FC<KuVoiceLogoProps> = ({
   className = '',
   glow = true,
   showFlag = true,
+  theme = 'auto',
 }) => {
   const flagSizeMap = {
     xs: 'xs' as const,
@@ -27,7 +29,7 @@ export const KuVoiceLogo: React.FC<KuVoiceLogoProps> = ({
   };
 
   return (
-    <div className={`inline-flex items-center gap-1.5 sm:gap-2 select-none shrink-0 ${className}`} style={{ direction: 'ltr' }}>
+    <div className={`inline-flex items-center gap-2 select-none shrink-0 ${className}`} style={{ direction: 'ltr' }}>
       {showFlag && (
         <KurdistanFlag size={flagSizeMap[size] || 'sm'} glow={glow} rounded={true} />
       )}
@@ -35,9 +37,8 @@ export const KuVoiceLogo: React.FC<KuVoiceLogoProps> = ({
         size={size}
         showText={showText}
         glow={glow}
-        theme="dark"
+        theme={theme}
       />
     </div>
   );
 };
-

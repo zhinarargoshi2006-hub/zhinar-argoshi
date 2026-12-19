@@ -2,63 +2,273 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "User profile and language learning stats",
+      "description": "Authenticated user profile, preferences, and full cross-device learning progress",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "displayName": { "type": "string" },
-        "email": { "type": "string" },
-        "targetLanguage": { "type": "string", "enum": ["en", "ku", "ar"] },
-        "uiLanguage": { "type": "string", "enum": ["ku", "en", "ar"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 128 },
+        "photoURL": { "type": "string", "maxLength": 512 },
+        "friendCode": { "type": "string", "maxLength": 24 },
+        "targetLanguage": {
+          "type": "string",
+          "enum": ["ar", "ku", "badini", "en", "tr", "fa", "de", "fr", "ru", "zh", "ja", "ko", "it", "es", "pt"]
+        },
+        "uiLanguage": {
+          "type": "string",
+          "enum": ["ku", "badini", "ar", "en"]
+        },
+        "themeMode": { "type": "string", "enum": ["dark", "light"] },
         "highestCefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "placementCefr": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "unlockedStage": { "type": "number" },
+        "completedStageScores": { "type": "object" },
+        "completedStages": { "type": "array" },
         "totalAttempts": { "type": "number" },
         "averageScore": { "type": "number" },
-        "completedStages": { "type": "array" },
+        "coins": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "lastActiveDate": { "type": "string", "maxLength": 32 },
+        "dailyGoalTarget": { "type": "number" },
+        "dailyCompletedCount": { "type": "number" },
+        "dailyCompletedDate": { "type": "string", "maxLength": 32 },
+        "leagueXp": { "type": "number" },
+        "totalXp": { "type": "number" },
+        "crowns": { "type": "number" },
+        "streakFreezes": { "type": "number" },
+        "hintsCount": { "type": "number" },
+        "placementCompleted": { "type": "boolean" },
+        "completedStories": { "type": "array" },
+        "unlockedScenarios": { "type": "array" },
+        "friends": { "type": "array" },
+        "mistakeDeck": { "type": "array" },
+        "bookmarks": { "type": "array" },
+        "weeklyChallengeProgress": { "type": "number" },
+        "personalBests": { "type": "object" },
+        "kidsProgress": { "type": "object" },
+        "recentDictSearches": { "type": "array" },
+        "dictFavourites": { "type": "array" },
+        "translatorFavourites": { "type": "array" },
+        "seenChallengeIds": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "targetLanguage", "createdAt"]
+      "required": ["uid", "targetLanguage", "createdAt", "updatedAt"]
+    },
+    "RewardClaim": {
+      "title": "RewardClaim",
+      "description": "Immutable idempotent reward ledger entry preventing duplicate XP/coin grants",
+      "type": "object",
+      "properties": {
+        "claimId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 64 },
+        "coinsAwarded": { "type": "number" },
+        "xpAwarded": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimId", "userId", "source", "coinsAwarded", "xpAwarded", "createdAt"]
+    },
+    "ChallengeHistoryEntry": {
+      "title": "ChallengeHistoryEntry",
+      "description": "Completed game/sprint/challenge session record persisted per account",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "mode": { "type": "string", "maxLength": 64 },
+        "targetLanguage": {
+          "type": "string",
+          "enum": ["ar", "ku", "badini", "en", "tr", "fa", "de", "fr", "ru", "zh", "ja", "ko", "it", "es", "pt"]
+        },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2", "ALL"] },
+        "score": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "durationMs": { "type": "number" },
+        "coinsEarned": { "type": "number" },
+        "xpEarned": { "type": "number" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "userId", "mode", "targetLanguage", "score", "correctCount", "totalQuestions", "durationMs", "timestamp"]
+    },
+    "TranslatorHistoryEntry": {
+      "title": "TranslatorHistoryEntry",
+      "description": "Saved translation history entry synced across devices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "sourceLang": { "type": "string", "maxLength": 16 },
+        "targetLang": {
+          "type": "string",
+          "enum": ["ar", "ku", "badini", "en", "tr", "fa", "de", "fr", "ru", "zh", "ja", "ko", "it", "es", "pt"]
+        },
+        "sourceText": { "type": "string", "maxLength": 2000 },
+        "translatedText": { "type": "string", "maxLength": 2000 },
+        "phonetic": { "type": "string", "maxLength": 512 },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "userId", "sourceLang", "targetLang", "sourceText", "translatedText", "timestamp"]
     },
     "SpeakingAttempt": {
       "title": "SpeakingAttempt",
-      "description": "A single evaluated voice speaking attempt",
+      "description": "Immutable speaking evaluation record verified with microphone audio",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
         "stageId": { "type": "number" },
-        "stageLevel": { "type": "string" },
-        "stageTitle": { "type": "string" },
-        "language": { "type": "string", "enum": ["en", "ku", "ar"] },
-        "overallScore": { "type": "number" },
-        "cefrLevel": { "type": "string" },
-        "scores": {
-          "type": "object",
-          "properties": {
-            "pronunciation": { "type": "number" },
-            "fluency": { "type": "number" },
-            "vocabulary": { "type": "number" },
-            "grammar": { "type": "number" }
-          }
+        "stageLevel": { "type": "string", "maxLength": 32 },
+        "stageTitle": { "type": "string", "maxLength": 256 },
+        "language": {
+          "type": "string",
+          "enum": ["ar", "ku", "badini", "en", "tr", "fa", "de", "fr", "ru", "zh", "ja", "ko", "it", "es", "pt"]
         },
-        "recognizedText": { "type": "string" },
-        "audioBase64": { "type": "string" },
-        "mimeType": { "type": "string" },
+        "overallScore": { "type": "number" },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "scores": { "type": "object" },
+        "recognizedText": { "type": "string", "maxLength": 4000 },
+        "audioBase64": { "type": "string", "maxLength": 900000 },
+        "mimeType": { "type": "string", "maxLength": 64 },
         "durationSeconds": { "type": "number" },
         "timestamp": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "stageId", "language", "overallScore", "cefrLevel", "timestamp"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public learner summary for Friends League and community rankings",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 64 },
+        "weeklyXp": { "type": "number" },
+        "totalXp": { "type": "number" },
+        "quickChallengeBest": { "type": "number" },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "avatar": { "type": "string", "maxLength": 32 },
+        "streakDays": { "type": "number" },
+        "language": {
+          "type": "string",
+          "enum": ["ar", "ku", "badini", "en", "tr", "fa", "de", "fr", "ru", "zh", "ja", "ko", "it", "es", "pt"]
+        },
+        "friendCode": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "weeklyXp", "cefrLevel", "updatedAt"]
+    },
+    "FriendRace": {
+      "title": "FriendRace",
+      "description": "Asynchronous seeded head-to-head challenge race between two learners",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "inviteCode": { "type": "string", "maxLength": 16 },
+        "seed": { "type": "number" },
+        "questionCount": { "type": "number" },
+        "cefrLevel": { "type": "string", "maxLength": 8 },
+        "creatorUid": { "type": "string", "maxLength": 128 },
+        "creatorFriendCode": { "type": "string", "maxLength": 24 },
+        "creatorName": { "type": "string", "maxLength": 64 },
+        "creatorScore": { "type": "number" },
+        "creatorTimeMs": { "type": "number" },
+        "challengerUid": { "type": "string", "maxLength": 128 },
+        "challengerName": { "type": "string", "maxLength": 64 },
+        "challengerScore": { "type": "number" },
+        "challengerTimeMs": { "type": "number" },
+        "targetLanguage": {
+          "type": "string",
+          "enum": ["ar", "ku", "badini", "en", "tr", "fa", "de", "fr", "ru", "zh", "ja", "ko", "it", "es", "pt"]
+        },
+        "status": { "type": "string", "enum": ["open", "finished"] },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "rematchOfId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "creatorUid", "creatorName", "creatorScore", "creatorTimeMs", "targetLanguage", "status", "createdAt", "updatedAt"]
+    },
+    "IeltsState": {
+      "title": "IeltsState",
+      "description": "Authenticated user's IELTS Coach plan, track, target band, flashcard mastery, and estimated practice bands",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "track": { "type": "string", "enum": ["academic", "general"] },
+        "targetBand": { "type": "number" },
+        "testDate": { "type": "string", "maxLength": 32 },
+        "dailyMinutes": { "type": "number" },
+        "completedPlanDays": { "type": "array" },
+        "vocabProgress": { "type": "array" },
+        "estimatedBands": { "type": "object" },
+        "mockCounts": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "track", "targetBand", "createdAt", "updatedAt"]
+    },
+    "IeltsSession": {
+      "title": "IeltsSession",
+      "description": "Completed IELTS Coach practice session or mock test record (practice estimate only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "skill": { "type": "string", "enum": ["listening", "reading", "writing", "speaking"] },
+        "track": { "type": "string", "enum": ["academic", "general"] },
+        "mockId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "bandEstimate": { "type": "number" },
+        "rawScore": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "criteria": { "type": "object" },
+        "promptText": { "type": "string", "maxLength": 3000 },
+        "userResponse": { "type": "string", "maxLength": 8000 },
+        "feedbackSummary": { "type": "string", "maxLength": 2500 },
+        "durationSeconds": { "type": "number" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "userId", "skill", "track", "mockId", "title", "bandEstimate", "durationSeconds", "timestamp"]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": "User",
-      "description": "User profile data and settings"
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user progress, coins, streak, unlocked stages, bookmarks, and SRS flashcards"
+    },
+    "/users/{userId}/reward_claims/{claimId}": {
+      "schema": { "$ref": "#/entities/RewardClaim" },
+      "description": "Immutable idempotent reward claim ledger"
+    },
+    "/users/{userId}/challenge_history/{entryId}": {
+      "schema": { "$ref": "#/entities/ChallengeHistoryEntry" },
+      "description": "Completed games and quick challenge run history"
+    },
+    "/users/{userId}/translator_history/{entryId}": {
+      "schema": { "$ref": "#/entities/TranslatorHistoryEntry" },
+      "description": "Cross-device saved translator history"
     },
     "/speaking_attempts/{attemptId}": {
-      "schema": "SpeakingAttempt",
-      "description": "Speaking evaluation records and audio attempts"
+      "schema": { "$ref": "#/entities/SpeakingAttempt" },
+      "description": "Immutable speaking assessment records"
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Friends League and community XP rankings"
+    },
+    "/friend_races/{raceId}": {
+      "schema": { "$ref": "#/entities/FriendRace" },
+      "description": "Live/async head-to-head friend races with shared deterministic seeds and invite codes"
+    },
+    "/users/{userId}/ielts/{docId}": {
+      "schema": { "$ref": "#/entities/IeltsState" },
+      "description": "Private IELTS Coach study plan, flashcard SRS progress, and practice band estimates"
+    },
+    "/users/{userId}/ielts_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/IeltsSession" },
+      "description": "Private immutable IELTS Coach completed mock tests, essays, and speaking evaluations"
     }
   }
 }

@@ -2,7 +2,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -15,86 +27,323 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Validation for User documents
-    function isValidUser(data) {
-      return data.keys().hasAll(['uid', 'targetLanguage', 'createdAt'])
-        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
-        && data.targetLanguage in ['en', 'ku', 'ar']
-        && data.createdAt is string && data.createdAt.size() <= 64
-        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 128))
-        && (!('email' in data) || (data.email is string && data.email.size() <= 128))
-        && (!('uiLanguage' in data) || data.uiLanguage in ['ku', 'en', 'ar'])
-        && (!('highestCefrLevel' in data) || data.highestCefrLevel in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
-        && (!('totalAttempts' in data) || data.totalAttempts is number)
-        && (!('averageScore' in data) || data.averageScore is number)
-        && (!('completedStages' in data) || (data.completedStages is list && data.completedStages.size() <= 200))
-        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    function isValidTargetLang(lang) {
+      return lang in ['ar', 'ku', 'badini', 'en', 'tr', 'fa', 'de', 'fr', 'ru', 'zh', 'ja', 'ko', 'it', 'es', 'pt'];
     }
 
-    // Validation for SpeakingAttempt documents
+    function isValidUiLang(lang) {
+      return lang in ['ku', 'badini', 'ar', 'en'];
+    }
+
+    function isValidCefr(lvl) {
+      return lvl in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+    }
+
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'targetLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'friendCode',
+          'targetLanguage', 'uiLanguage', 'themeMode', 'highestCefrLevel', 'placementCefr',
+          'unlockedStage', 'completedStageScores', 'completedStages',
+          'totalAttempts', 'averageScore', 'coins', 'streakDays', 'lastActiveDate',
+          'dailyGoalTarget', 'dailyCompletedCount', 'dailyCompletedDate',
+          'leagueXp', 'totalXp', 'crowns', 'streakFreezes', 'hintsCount', 'placementCompleted',
+          'completedStories', 'unlockedScenarios', 'friends', 'mistakeDeck',
+          'bookmarks', 'weeklyChallengeProgress', 'personalBests', 'kidsProgress',
+          'recentDictSearches', 'dictFavourites', 'translatorFavourites', 'seenChallengeIds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidTargetLang(data.targetLanguage)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 128))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 128))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && (!('friendCode' in data) || (data.friendCode is string && data.friendCode.size() <= 24))
+        && (!('uiLanguage' in data) || isValidUiLang(data.uiLanguage))
+        && (!('themeMode' in data) || data.themeMode in ['dark', 'light'])
+        && (!('highestCefrLevel' in data) || isValidCefr(data.highestCefrLevel))
+        && (!('placementCefr' in data) || isValidCefr(data.placementCefr))
+        && (!('unlockedStage' in data) || (data.unlockedStage is number && data.unlockedStage >= 1 && data.unlockedStage <= 1000))
+        && (!('completedStageScores' in data) || data.completedStageScores is map)
+        && (!('completedStages' in data) || (data.completedStages is list && data.completedStages.size() <= 1000))
+        && (!('totalAttempts' in data) || (data.totalAttempts is number && data.totalAttempts >= 0))
+        && (!('averageScore' in data) || (data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100))
+        && (!('coins' in data) || (data.coins is number && data.coins >= 0 && data.coins <= 10000000))
+        && (!('streakDays' in data) || (data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 36500))
+        && (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() <= 32))
+        && (!('dailyGoalTarget' in data) || (data.dailyGoalTarget is number && data.dailyGoalTarget >= 1 && data.dailyGoalTarget <= 100))
+        && (!('dailyCompletedCount' in data) || (data.dailyCompletedCount is number && data.dailyCompletedCount >= 0 && data.dailyCompletedCount <= 500))
+        && (!('dailyCompletedDate' in data) || (data.dailyCompletedDate is string && data.dailyCompletedDate.size() <= 32))
+        && (!('leagueXp' in data) || (data.leagueXp is number && data.leagueXp >= 0 && data.leagueXp <= 10000000))
+        && (!('totalXp' in data) || (data.totalXp is number && data.totalXp >= 0 && data.totalXp <= 10000000))
+        && (!('crowns' in data) || (data.crowns is number && data.crowns >= 0 && data.crowns <= 100000))
+        && (!('streakFreezes' in data) || (data.streakFreezes is number && data.streakFreezes >= 0 && data.streakFreezes <= 1000))
+        && (!('hintsCount' in data) || (data.hintsCount is number && data.hintsCount >= 0 && data.hintsCount <= 1000))
+        && (!('placementCompleted' in data) || data.placementCompleted is bool)
+        && (!('completedStories' in data) || (data.completedStories is list && data.completedStories.size() <= 500))
+        && (!('unlockedScenarios' in data) || (data.unlockedScenarios is list && data.unlockedScenarios.size() <= 100))
+        && (!('friends' in data) || (data.friends is list && data.friends.size() <= 200))
+        && (!('mistakeDeck' in data) || (data.mistakeDeck is list && data.mistakeDeck.size() <= 150))
+        && (!('bookmarks' in data) || (data.bookmarks is list && data.bookmarks.size() <= 300))
+        && (!('weeklyChallengeProgress' in data) || (data.weeklyChallengeProgress is number && data.weeklyChallengeProgress >= 0 && data.weeklyChallengeProgress <= 7))
+        && (!('personalBests' in data) || data.personalBests is map)
+        && (!('kidsProgress' in data) || data.kidsProgress is map)
+        && (!('recentDictSearches' in data) || (data.recentDictSearches is list && data.recentDictSearches.size() <= 25))
+        && (!('dictFavourites' in data) || (data.dictFavourites is list && data.dictFavourites.size() <= 300))
+        && (!('translatorFavourites' in data) || (data.translatorFavourites is list && data.translatorFavourites.size() <= 200))
+        && (!('seenChallengeIds' in data) || (data.seenChallengeIds is list && data.seenChallengeIds.size() <= 500));
+    }
+
+    function isValidRewardClaim(data, uid, claimId) {
+      return data.keys().hasAll(['claimId', 'userId', 'source', 'coinsAwarded', 'xpAwarded', 'createdAt'])
+        && data.keys().hasOnly(['claimId', 'userId', 'source', 'coinsAwarded', 'xpAwarded', 'createdAt'])
+        && data.claimId == claimId
+        && data.userId == uid
+        && data.source is string && data.source.size() > 0 && data.source.size() <= 64
+        && data.coinsAwarded is number && data.coinsAwarded >= 0 && data.coinsAwarded <= 500
+        && data.xpAwarded is number && data.xpAwarded >= 0 && data.xpAwarded <= 1000
+        && data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidChallengeHistory(data, uid, entryId) {
+      return data.keys().hasAll(['id', 'userId', 'mode', 'targetLanguage', 'score', 'correctCount', 'totalQuestions', 'durationMs', 'timestamp'])
+        && data.keys().hasOnly(['id', 'userId', 'mode', 'targetLanguage', 'cefrLevel', 'score', 'correctCount', 'totalQuestions', 'durationMs', 'coinsEarned', 'xpEarned', 'timestamp'])
+        && data.id == entryId
+        && data.userId == uid
+        && data.mode is string && data.mode.size() > 0 && data.mode.size() <= 64
+        && isValidTargetLang(data.targetLanguage)
+        && (!('cefrLevel' in data) || (data.cefrLevel is string && data.cefrLevel.size() <= 8))
+        && data.score is number && data.score >= 0 && data.score <= 100000
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 500
+        && data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 500
+        && data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 3600000
+        && (!('coinsEarned' in data) || (data.coinsEarned is number && data.coinsEarned >= 0 && data.coinsEarned <= 1000))
+        && (!('xpEarned' in data) || (data.xpEarned is number && data.xpEarned >= 0 && data.xpEarned <= 2000))
+        && data.timestamp is number;
+    }
+
+    function isValidTranslatorHistory(data, uid, entryId) {
+      return data.keys().hasAll(['id', 'userId', 'sourceLang', 'targetLang', 'sourceText', 'translatedText', 'timestamp'])
+        && data.keys().hasOnly(['id', 'userId', 'sourceLang', 'targetLang', 'sourceText', 'translatedText', 'phonetic', 'timestamp'])
+        && data.id == entryId
+        && data.userId == uid
+        && data.sourceLang is string && data.sourceLang.size() > 0 && data.sourceLang.size() <= 16
+        && isValidTargetLang(data.targetLang)
+        && data.sourceText is string && data.sourceText.size() > 0 && data.sourceText.size() <= 2000
+        && data.translatedText is string && data.translatedText.size() > 0 && data.translatedText.size() <= 2000
+        && (!('phonetic' in data) || (data.phonetic is string && data.phonetic.size() <= 512))
+        && data.timestamp is number;
+    }
+
+    function isValidIeltsState(data, uid) {
+      return data.keys().hasAll(['uid', 'track', 'targetBand', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'track', 'targetBand', 'testDate', 'dailyMinutes',
+          'completedPlanDays', 'vocabProgress', 'estimatedBands', 'mockCounts',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.track in ['academic', 'general']
+        && data.targetBand is number && data.targetBand >= 4.0 && data.targetBand <= 9.0
+        && (!('testDate' in data) || (data.testDate is string && data.testDate.size() <= 32))
+        && (!('dailyMinutes' in data) || (data.dailyMinutes is number && data.dailyMinutes >= 15 && data.dailyMinutes <= 360))
+        && (!('completedPlanDays' in data) || (data.completedPlanDays is list && data.completedPlanDays.size() <= 365))
+        && (!('vocabProgress' in data) || (data.vocabProgress is list && data.vocabProgress.size() <= 300))
+        && (!('estimatedBands' in data) || data.estimatedBands is map)
+        && (!('mockCounts' in data) || data.mockCounts is map)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidIeltsSession(data, uid, sessionId) {
+      return data.keys().hasAll(['id', 'userId', 'skill', 'track', 'mockId', 'title', 'bandEstimate', 'durationSeconds', 'timestamp'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'skill', 'track', 'mockId', 'title', 'bandEstimate',
+          'rawScore', 'maxScore', 'criteria', 'promptText', 'userResponse',
+          'feedbackSummary', 'durationSeconds', 'timestamp'
+        ])
+        && data.id == sessionId
+        && data.userId == uid
+        && data.skill in ['listening', 'reading', 'writing', 'speaking']
+        && data.track in ['academic', 'general']
+        && data.mockId is string && data.mockId.size() > 0 && data.mockId.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.bandEstimate is number && data.bandEstimate >= 0 && data.bandEstimate <= 9
+        && (!('rawScore' in data) || (data.rawScore is number && data.rawScore >= 0 && data.rawScore <= 100))
+        && (!('maxScore' in data) || (data.maxScore is number && data.maxScore >= 0 && data.maxScore <= 100))
+        && (!('criteria' in data) || data.criteria is map)
+        && (!('promptText' in data) || (data.promptText is string && data.promptText.size() <= 3000))
+        && (!('userResponse' in data) || (data.userResponse is string && data.userResponse.size() <= 8000))
+        && (!('feedbackSummary' in data) || (data.feedbackSummary is string && data.feedbackSummary.size() <= 2500))
+        && data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 14400
+        && data.timestamp is number;
+    }
+
     function isValidAttempt(data) {
       return data.keys().hasAll(['userId', 'stageId', 'language', 'overallScore', 'cefrLevel', 'timestamp'])
-        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
-        && data.stageId is number
-        && data.language in ['en', 'ku', 'ar']
+        && data.keys().hasOnly([
+          'id', 'userId', 'stageId', 'stageLevel', 'stageTitle', 'language',
+          'overallScore', 'cefrLevel', 'scores', 'recognizedText', 'audioBase64',
+          'mimeType', 'durationSeconds', 'timestamp', 'createdAt'
+        ])
+        && isSignedIn()
+        && data.userId == request.auth.uid
+        && (!('id' in data) || (data.id is string && data.id.size() <= 128))
+        && data.stageId is number && data.stageId >= 1 && data.stageId <= 1000
+        && isValidTargetLang(data.language)
         && data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100
-        && data.cefrLevel is string && data.cefrLevel.size() <= 16
+        && isValidCefr(data.cefrLevel)
         && data.timestamp is number
         && (!('stageLevel' in data) || (data.stageLevel is string && data.stageLevel.size() <= 32))
         && (!('stageTitle' in data) || (data.stageTitle is string && data.stageTitle.size() <= 256))
         && (!('scores' in data) || data.scores is map)
         && (!('recognizedText' in data) || (data.recognizedText is string && data.recognizedText.size() <= 4000))
-        && (!('audioBase64' in data) || (data.audioBase64 is string && data.audioBase64.size() <= 1000000))
+        && (!('audioBase64' in data) || (data.audioBase64 is string && data.audioBase64.size() <= 900000))
         && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 64))
-        && (!('durationSeconds' in data) || data.durationSeconds is number)
+        && (!('durationSeconds' in data) || (data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 600))
         && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
 
-    // Validation for Weekly Leaderboard documents
-    function isValidLeaderboardEntry(data) {
+    function isValidLeaderboardEntry(data, uid) {
       return data.keys().hasAll(['userId', 'displayName', 'weeklyXp', 'cefrLevel', 'updatedAt'])
-        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'weeklyXp', 'totalXp', 'quickChallengeBest',
+          'cefrLevel', 'avatar', 'streakDays', 'language', 'friendCode', 'updatedAt'
+        ])
+        && data.userId == uid
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 64
-        && data.weeklyXp is number && data.weeklyXp >= 0
-        && data.cefrLevel is string && data.cefrLevel.size() <= 16
+        && data.weeklyXp is number && data.weeklyXp >= 0 && data.weeklyXp <= 10000000
+        && (!('totalXp' in data) || (data.totalXp is number && data.totalXp >= 0 && data.totalXp <= 10000000))
+        && (!('quickChallengeBest' in data) || (data.quickChallengeBest is number && data.quickChallengeBest >= 0 && data.quickChallengeBest <= 1000000))
+        && isValidCefr(data.cefrLevel)
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 32))
-        && (!('streakDays' in data) || data.streakDays is number)
-        && (!('language' in data) || data.language in ['en', 'ku', 'ar'])
+        && (!('streakDays' in data) || (data.streakDays is number && data.streakDays >= 0))
+        && (!('language' in data) || isValidTargetLang(data.language))
+        && (!('friendCode' in data) || (data.friendCode is string && data.friendCode.size() <= 24))
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
-    // Users Collection
+    function isValidFriendRace(data) {
+      return data.keys().hasAll(['id', 'creatorUid', 'creatorName', 'creatorScore', 'creatorTimeMs', 'targetLanguage', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'inviteCode', 'seed', 'questionCount', 'cefrLevel',
+          'creatorUid', 'creatorFriendCode', 'creatorName', 'creatorScore', 'creatorTimeMs',
+          'challengerUid', 'challengerName', 'challengerScore', 'challengerTimeMs',
+          'targetLanguage', 'status', 'winnerUid', 'rematchOfId', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 16))
+        && (!('seed' in data) || (data.seed is number && data.seed >= 0))
+        && (!('questionCount' in data) || (data.questionCount is number && data.questionCount >= 1 && data.questionCount <= 30))
+        && (!('cefrLevel' in data) || (data.cefrLevel is string && data.cefrLevel.size() <= 8))
+        && data.creatorUid is string && data.creatorUid.size() > 0 && data.creatorUid.size() <= 128
+        && (!('creatorFriendCode' in data) || (data.creatorFriendCode is string && data.creatorFriendCode.size() <= 24))
+        && data.creatorName is string && data.creatorName.size() > 0 && data.creatorName.size() <= 64
+        && data.creatorScore is number && data.creatorScore >= 0 && data.creatorScore <= 1000
+        && data.creatorTimeMs is number && data.creatorTimeMs >= 0 && data.creatorTimeMs <= 3600000
+        && isValidTargetLang(data.targetLanguage)
+        && data.status in ['open', 'finished']
+        && (!('challengerUid' in data) || (data.challengerUid is string && data.challengerUid.size() <= 128))
+        && (!('challengerName' in data) || (data.challengerName is string && data.challengerName.size() <= 64))
+        && (!('challengerScore' in data) || (data.challengerScore is number && data.challengerScore >= 0 && data.challengerScore <= 1000))
+        && (!('challengerTimeMs' in data) || (data.challengerTimeMs is number && data.challengerTimeMs >= 0 && data.challengerTimeMs <= 3600000))
+        && (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() <= 128))
+        && (!('rematchOfId' in data) || (data.rematchOfId is string && data.rematchOfId.size() <= 128))
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // Users Collection (strictly owner-scoped)
     match /users/{userId} {
-      allow get: if isValidId(userId);
+      allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
-      allow create, update: if isValidId(userId) && isValidUser(incoming());
-      allow delete: if isValidId(userId);
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming(), userId);
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUser(incoming(), userId)
+                    && incoming().createdAt == existing().createdAt
+                    && incoming().uid == existing().uid;
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Immutable Idempotent Reward Claims
+      match /reward_claims/{claimId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isValidId(claimId) && isOwner(userId) && isValidRewardClaim(incoming(), userId, claimId);
+        allow update, delete: if false;
+      }
+
+      // Challenge & Game Run History
+      match /challenge_history/{entryId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isValidId(entryId) && isOwner(userId) && isValidChallengeHistory(incoming(), userId, entryId);
+        allow update, delete: if false;
+      }
+
+      // Translator History
+      match /translator_history/{entryId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isValidId(entryId) && isOwner(userId) && isValidTranslatorHistory(incoming(), userId, entryId);
+        allow update: if false;
+        allow delete: if isValidId(entryId) && isOwner(userId);
+      }
+
+      // IELTS Coach State (owner-scoped study plan, SRS cards, estimated practice bands)
+      match /ielts/{docId} {
+        allow get: if isValidId(docId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(docId) && isOwner(userId) && isValidIeltsState(incoming(), userId);
+        allow update: if isValidId(docId) && isOwner(userId) && isValidIeltsState(incoming(), userId)
+                      && incoming().uid == existing().uid
+                      && incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(docId) && isOwner(userId);
+      }
+
+      // IELTS Coach Completed Sessions (immutable practice records)
+      match /ielts_sessions/{sessionId} {
+        allow get: if isValidId(sessionId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(sessionId) && isOwner(userId) && isValidIeltsSession(incoming(), userId, sessionId);
+        allow update: if false;
+        allow delete: if isValidId(sessionId) && isOwner(userId);
+      }
     }
 
-    // Speaking Attempts Collection
+    // Speaking Attempts Collection (immutable records, owner-scoped)
     match /speaking_attempts/{attemptId} {
-      allow get: if isValidId(attemptId);
-      allow list: if true;
+      allow get: if isValidId(attemptId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
       allow create: if isValidId(attemptId) && isValidAttempt(incoming());
-      allow update: if false; // Immutable evaluation records
-      allow delete: if isValidId(attemptId);
+      allow update: if false;
+      allow delete: if isValidId(attemptId) && isSignedIn() && existing().userId == request.auth.uid;
     }
 
-    // Weekly XP Leaderboard Collection
-    match /leaderboard/{entryId} {
-      allow get, list: if true;
-      allow create, update: if isValidId(entryId) && isValidLeaderboardEntry(incoming());
-      allow delete: if isValidId(entryId);
+    // Friends & Community Leaderboard Collection
+    match /leaderboard/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isValidId(userId) && isOwner(userId) && isValidLeaderboardEntry(incoming(), userId);
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
 
-    // Health and connection testing document
+    // Friend Races Collection
+    match /friend_races/{raceId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(raceId) && isSignedIn()
+                    && incoming().creatorUid == request.auth.uid
+                    && incoming().status == 'open'
+                    && isValidFriendRace(incoming());
+      allow update: if isValidId(raceId) && isSignedIn()
+                    && existing().status == 'open'
+                    && isValidFriendRace(incoming())
+                    && incoming().creatorUid == existing().creatorUid
+                    && incoming().createdAt == existing().createdAt
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['challengerUid', 'challengerName', 'challengerScore', 'challengerTimeMs', 'status', 'winnerUid', 'updatedAt']);
+      allow delete: if isValidId(raceId) && isSignedIn() && existing().creatorUid == request.auth.uid;
+    }
+
+    // Connection health check (read-only)
     match /test/{docId} {
-      allow read, write: if true;
-    }
-
-    // Default deny for unspecified paths
-    match /{document=**} {
-      allow read, write: if false;
+      allow get: if true;
+      allow list, write: if false;
     }
   }
 }

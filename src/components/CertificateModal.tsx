@@ -1,211 +1,215 @@
 import React, { useState } from 'react';
-import { UILanguage } from '../types';
+import { TargetLanguage, UILanguage } from '../types';
+import { getLearningLanguageMeta, pickUi } from '../data/languages';
+import { getEarnedCefrLevel } from '../data/speakingStages1000';
+import { KurdistanFlag } from './KurdistanFlag';
 import { KuVoiceLogo } from './KuVoiceLogo';
-import {
-  X,
-  Award,
-  Download,
-  Share2,
-  Printer,
-  CheckCircle,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
+import { X, Printer, Award, Lock } from 'lucide-react';
 
 interface CertificateModalProps {
   isOpen: boolean;
   onClose: () => void;
   uiLang: UILanguage;
+  targetLang: TargetLanguage;
+  unlockedStage: number;
+  completedStageScores: Record<number, number>;
   currentCefr: string;
-  totalAttempts?: number;
-  averageScore?: number;
+  placementCompleted?: boolean;
+  placementCefr?: string;
+  studentName?: string;
 }
 
 export const CertificateModal: React.FC<CertificateModalProps> = ({
   isOpen,
   onClose,
   uiLang,
-  currentCefr,
-  totalAttempts = 15,
-  averageScore = 88,
+  targetLang,
+  unlockedStage,
+  completedStageScores,
+  placementCompleted = false,
+  placementCefr,
+  studentName,
 }) => {
+  const [nameInput, setNameInput] = useState(studentName || '');
+
   if (!isOpen) return null;
 
-  const isKu = uiLang === 'ku';
-  const isAr = uiLang === 'ar';
+  const completedStagesCount = Object.keys(completedStageScores).length;
+  const highestCompletedStage =
+    completedStagesCount > 0 ? Math.max(...Object.keys(completedStageScores).map(Number)) : 0;
+  const hasCompletedAtLeastOneStage = unlockedStage > 1 || completedStagesCount > 0;
+  const verifiedCefr = getEarnedCefrLevel(
+    completedStageScores,
+    Boolean(placementCompleted),
+    placementCefr,
+    unlockedStage
+  );
+  const avgScore =
+    completedStagesCount > 0
+      ? Math.round(
+          Object.values(completedStageScores).reduce((sum, v) => sum + v, 0) / completedStagesCount
+        )
+      : 0;
 
-  const defaultStudentName = isAr ? 'طالب العلم' : isKu ? 'هاوڕێی فێرخواز' : 'Language Learner';
-  const savedName = typeof window !== 'undefined' ? localStorage.getItem('kd_voice_display_name') : null;
-  const initialName = (savedName && savedName !== 'من (You)' && savedName !== 'You' && savedName !== 'تۆ' && savedName !== 'أنت') ? savedName : defaultStudentName;
-
-  const [studentName, setStudentName] = useState(initialName);
-  const [certId] = useState(`KD-VL-${Date.now().toString(36).toUpperCase()}`);
-  const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-
-  const [isCopied, setIsCopied] = useState(false);
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const handleShare = () => {
-    const text = `I earned CEFR ${currentCefr} Speaking Certificate on KD Voice Language Lab! (ID: ${certId})`;
-    if (navigator.share) {
-      navigator.share({ title: 'KD Voice Certificate', text, url: window.location.href }).catch(() => {});
-    } else {
-      navigator.clipboard.writeText(text);
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 3000);
-    }
-  };
+  const langMeta = getLearningLanguageMeta(targetLang);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn overflow-y-auto">
-      <div className="relative w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl my-auto">
-        {/* Top Control Bar */}
-        <div className="p-4 sm:p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
-              <Award className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">
-                {isAr ? 'الشهادة الرسمية لإتقان النطق' : isKu ? 'بڕوانامەی فەرمیی دەنگیی ئاستی CEFR' : 'Official CEFR Speaking Certificate'}
-              </h3>
-              <p className="text-[10px] text-slate-400">
-                {isAr ? 'وثيقة رسمية معتمدة لتقييم الكفاءة والطلاقة الشفوية' : isKu ? 'تایبەت بە هەڵسەنگاندنی دەنگ و توانای قسەکردن' : 'Verified Speaking Proficiency Document'}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+      <div className="w-full h-[100dvh] sm:h-auto sm:max-w-2xl sm:max-h-[92vh] overflow-y-auto rounded-none sm:rounded-3xl bg-white dark:bg-[#0B132B] border-0 sm:border border-slate-200 dark:border-slate-700 shadow-2xl p-4 sm:p-6 space-y-5 text-slate-900 dark:text-slate-100">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-5 h-5 text-amber-500 shrink-0" />
+            <h2 className="text-base sm:text-lg font-black wrap-safe">
+              {pickUi(uiLang, {
+                ku: 'بڕوانامەی تەواوکردنی کۆرسی ZIMAN SAZ — زمان ساز',
+                badini: 'باوەرناما تەمامکرنا کۆرسێ ZIMAN SAZ — زمان ساز',
+                ar: 'شهادة إتمام دورة ZIMAN SAZ — زمان ساز',
+                en: 'ZIMAN SAZ — زمان ساز Course-Completion Certificate',
+              })}
+            </h2>
           </div>
-
-          <div className="flex items-center gap-2">
-            {isCopied && (
-              <span className="text-[11px] font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-xl border border-emerald-500/30 animate-fadeIn">
-                {isKu ? 'کۆپیکرا!' : isAr ? 'تم النسخ!' : 'Copied!'}
-              </span>
-            )}
-            <button
-              onClick={handleShare}
-              className="p-2 rounded-xl bg-slate-900 text-slate-300 hover:text-white border border-slate-800"
-              title="Share"
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
-            <button
-              onClick={handlePrint}
-              className="p-2 rounded-xl bg-slate-900 text-slate-300 hover:text-white border border-slate-800"
-              title="Print"
-            >
-              <Printer className="w-4 h-4" />
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-slate-900 text-slate-400 hover:text-white border border-slate-800"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Name input */}
-        <div className="p-4 bg-slate-950/60 border-b border-slate-800/80 flex flex-col sm:flex-row items-center gap-3">
-          <label className="text-xs text-slate-400 shrink-0">
-            {isAr ? 'اسم المشارك على الشهادة:' : isKu ? 'ناوی بەشداربوو لەسەر بڕوانامەکە:' : 'Learner Name on Certificate:'}
-          </label>
-          <input
-            type="text"
-            value={studentName}
-            onChange={(e) => setStudentName(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
-            placeholder={isAr ? 'اكتب اسمك هنا...' : isKu ? 'ناوەکەت لێرە بنووسە...' : 'Type your name...'}
-          />
-        </div>
-
-        {/* Certificate Sheet Display (Printable Zone) */}
-        <div className="p-6 sm:p-10 bg-slate-950 flex justify-center">
-          <div
-            id="certificate-print-area"
-            className="relative w-full max-w-2xl bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border-4 border-amber-500/30 rounded-3xl p-8 sm:p-12 text-center shadow-2xl overflow-hidden"
-          >
-            {/* Ornamental Borders */}
-            <div className="absolute top-2 left-2 right-2 bottom-2 border border-amber-500/15 rounded-2xl pointer-events-none" />
-            <div className="absolute top-0 right-0 -mr-20 -mt-20 w-64 h-64 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
-
-            {/* Header Badge */}
-            <div className="flex flex-col items-center justify-center gap-2 mb-4">
-              <KuVoiceLogo size="md" glow={false} />
-              <div className="text-[11px] font-mono tracking-widest text-amber-400 uppercase mt-1">
-                KD Voice Language Lab • International CEFR Protocol
-              </div>
-            </div>
-
-            <h1 className="text-xl sm:text-3xl font-black text-white tracking-wide uppercase mt-2 mb-1">
-              Certificate of Spoken Proficiency
-            </h1>
-            <p className="text-xs text-slate-400 italic">
-              {isAr
-                ? 'شهادة الكفاءة والطلاقة الشفوية المعتمدة وفق معايير CEFR الدولية'
-                : isKu
-                ? 'بڕوانامەی شایستەیی و توانای قسەکردنی دەنگیی نێودەوڵەتی'
-                : 'International CEFR Verified Spoken Language Proficiency'}
-            </p>
-
-            <div className="my-6">
-              <div className="text-xs text-slate-400 uppercase tracking-wider mb-1">This is awarded to</div>
-              <div className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 bg-clip-text text-transparent underline decoration-amber-500/40 underline-offset-8">
-                {studentName}
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-300 max-w-lg mx-auto leading-relaxed mb-6">
-              for demonstrating commendable vocal articulation, spontaneous conversational cadence, and meeting the rigorous communicative standards of CEFR Level
-            </p>
-
-            {/* CEFR Level Seal */}
-            <div className="inline-flex flex-col items-center justify-center p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 to-amber-950/20 border-2 border-amber-500/40 shadow-lg mb-6">
-              <span className="text-[10px] text-amber-300 font-bold uppercase tracking-wider">Verified Proficiency</span>
-              <span className="text-3xl sm:text-4xl font-black text-white tracking-tight">{currentCefr}</span>
-              <span className="text-[10px] text-emerald-400 font-semibold mt-0.5">Average Score: {averageScore}%</span>
-            </div>
-
-            {/* Bottom Signatures & Stamp */}
-            <div className="grid grid-cols-3 items-end pt-6 border-t border-slate-800/80 text-xs">
-              <div className="text-left text-slate-400">
-                <div className="text-[10px] text-slate-500">Date Issued</div>
-                <div className="font-semibold text-white">{today}</div>
-                <div className="text-[9px] font-mono text-slate-500 mt-1">{certId}</div>
-              </div>
-
-              {/* Gold Verification Stamp */}
-              <div className="flex flex-col items-center">
-                <div className="w-14 h-14 rounded-full border-2 border-dashed border-amber-400/60 bg-amber-500/10 flex items-center justify-center text-amber-300">
-                  <ShieldCheck className="w-8 h-8" />
-                </div>
-                <span className="text-[8px] font-mono uppercase text-amber-400 mt-1">AI Verified Seal</span>
-              </div>
-
-              <div className="text-right text-slate-400">
-                <div className="font-serif italic text-sm text-slate-200">Dr. Zana H.</div>
-                <div className="text-[10px] text-slate-500">Chief Linguistic Director</div>
-                <div className="text-[9px] text-slate-400">KD Voice Language Lab</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Footer Actions */}
-        <div className="p-4 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
-          <span className="text-[11px] text-slate-400">
-            {isAr ? 'الشهادة جاهزة للطباعة أو الحفظ المباشر' : isKu ? 'دەتوانیت بڕوانامەکە چاپ بکەیت یان بە شێوەی وێنە پاشەکەوتی بکەیت' : 'Ready to print or save'}
-          </span>
           <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-bold text-xs hover:opacity-95 active:scale-95 transition-all shadow-md cursor-pointer"
+            type="button"
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Close"
           >
-            <Printer className="w-4 h-4" />
-            <span>{isAr ? 'طباعة الشهادة' : isKu ? 'چاپکردنی بڕوانامە' : 'Print Certificate'}</span>
+            <X className="w-5 h-5" />
           </button>
         </div>
+
+        {!hasCompletedAtLeastOneStage ? (
+          <div className="p-8 text-center space-y-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-500/15 flex items-center justify-center text-amber-500">
+              <Lock className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black">
+              {pickUi(uiLang, {
+                ku: 'سەرەتا لانیکەم قۆناغێک تەواو بکە',
+                badini: 'دەستپێکێ هەرە کێم قۆناغەکێ تەمام بکە',
+                ar: 'أكمل مرحلة واحدة على الأقل أولاً',
+                en: 'Complete at Least One Stage First',
+              })}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+              {pickUi(uiLang, {
+                ku: 'بڕوانامەی ZIMAN SAZ — زمان ساز دوای تەواوکردنی قۆناغێکی مەشق دەکرێتەوە. ئەمە تەنها بڕوانامەی تەواوکردنی کۆرسی ناو ئەپە، فەرمی یان باوەڕپێکراو نییە و جێگرەوەی IELTS یان TOEFL نییە.',
+                badini: 'باوەرناما ZIMAN SAZ — زمان ساز پشتی تەمامکرنا قۆناغەکا مەشقێ ڤەدبیت. ئەڤە تەنها باوەرناما ناڤ ئەپێ یە، فەرمی و باوەرپێکری نینە و جهێ IELTS یان TOEFL ناگریت.',
+                ar: 'تفتح شهادة إتمام دورة ZIMAN SAZ — زمان ساز بعد إكمال مرحلة تدريبية بنجاح. هذه شهادة إتمام داخل التطبيق فقط، وليست شهادة رسمية أو معتمدة، ولا تُغني عن اختبارات IELTS أو TOEFL.',
+                en: 'The ZIMAN SAZ — زمان ساز Course Certificate unlocks after finishing at least one learning stage. It is an in-app course-completion certificate only, not an official or accredited certificate, and not a substitute for IELTS or TOEFL.',
+              })}
+            </p>
+          </div>
+        ) : (
+          <>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5">
+                {pickUi(uiLang, {
+                  ku: 'ناوی فێرخواز لەسەر بڕوانامەکە',
+                  badini: 'ناڤێ فێرخوازێ ل سەر باوەرنامێ',
+                  ar: 'اسم المتعلم على الشهادة',
+                  en: 'Learner Name on Certificate',
+                })}
+              </label>
+              <input
+                type="text"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder={pickUi(uiLang, {
+                  ku: 'ناوی تەواوت بنووسە...',
+                  badini: 'ناڤێ خۆ یێ تەمام بنڤیسە...',
+                  ar: 'اكتب اسمك الكامل...',
+                  en: 'Enter your full name...',
+                })}
+                className="w-full h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-sm font-bold"
+              />
+            </div>
+
+            {/* Printable Certificate Canvas */}
+            <div className="rounded-2xl border-4 border-[#FFD100] bg-gradient-to-br from-[#0B132B] via-[#14213D] to-[#0B132B] text-white p-5 sm:p-8 text-center space-y-5 shadow-xl relative overflow-hidden">
+              {/* Top Kurdistan Tricolor Accent Line */}
+              <div className="flex h-1.5 w-full rounded-full overflow-hidden">
+                <div className="flex-1 bg-[#ED2024]" />
+                <div className="flex-1 bg-white" />
+                <div className="flex-1 bg-[#009739]" />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <KuVoiceLogo size="sm" showText={false} glow={false} theme="dark" />
+                <span className="text-xs font-black tracking-widest text-[#FFD100] uppercase">
+                  ZIMAN SAZ — زمان ساز
+                </span>
+                <KurdistanFlag size="sm" glow={false} />
+              </div>
+
+              <div className="space-y-2 py-2">
+                <p className="text-xs uppercase tracking-widest text-amber-300 font-bold">
+                  {pickUi(uiLang, {
+                    ku: 'بڕوانامەی تەواوکردنی قۆناغی کۆرس',
+                    badini: 'باوەرناما تەمامکرنا قۆناغا کۆرسی',
+                    ar: 'شهادة إتمام مرحلة تدريبية',
+                    en: 'Course-Completion Certificate — Practice Summary',
+                  })}
+                </p>
+                <h3 className="text-2xl sm:text-3xl font-black text-white">
+                  {nameInput.trim() || studentName || 'ZIMAN SAZ Learner'}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-300 max-w-lg mx-auto">
+                  {pickUi(uiLang, {
+                    ku: `قۆناغی ${highestCompletedStage}ی لە کۆرسی زمانی ${langMeta.names.ku} بە ئەنجامی مەشقی ${avgScore}٪ تەواو کرد.`,
+                    badini: `قۆناغا ${highestCompletedStage} د کۆرسێ زمانێ ${langMeta.names.badini} دا ب ئەنجامێ مەشقا ${avgScore}٪ تەمام کر.`,
+                    ar: `أتم المرحلة ${highestCompletedStage} في مسار لغة ${langMeta.names.ar} بمتوسط أداء تدريبي ${avgScore}%.`,
+                    en: `Completed Stage ${highestCompletedStage} in ${langMeta.names.en} with a ${avgScore}% practice score average.`,
+                  })}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 text-center bg-white/5 rounded-xl p-3 border border-white/10">
+                <div>
+                  <span className="text-[11px] text-slate-400 block">
+                    {pickUi(uiLang, { ku: 'قۆناغی مەشق', badini: 'قۆناغا مەشقێ', ar: 'المرحلة', en: 'Practice Stage' })}
+                  </span>
+                  <span className="text-sm font-black text-[#FFD100]">{highestCompletedStage} / 1000</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block">
+                    {pickUi(uiLang, { ku: 'تێکڕای مەشق', badini: 'تێکڕا مەشقێ', ar: 'المتوسط التدريبي', en: 'Practice Avg' })}
+                  </span>
+                  <span className="text-sm font-black text-emerald-400">{avgScore}%</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-400 block">
+                    {pickUi(uiLang, { ku: 'ئاستی مەشق', badini: 'ئاستێ مەشقێ', ar: 'مستوى التدريب', en: 'Practice Level' })}
+                  </span>
+                  <span className="text-sm font-black text-white">{verifiedCefr}</span>
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-white/15 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-300">
+                <span className="font-bold text-amber-300 text-start">
+                  {pickUi(uiLang, {
+                    ku: 'تێبینی: ئەمە تەنها بڕوانامەی تەواوکردنی کۆرسی ناو ئەپی ZIMAN SAZ ـە، بڕوانامەیەکی فەرمی یان باوەڕپێکراو نییە و جێگرەوەی IELTS یان TOEFL نییە.',
+                    badini: 'تێبینی: ئەڤە تەنها باوەرناما تەمامکرنا کۆرسێ ناڤ ئەپێ ZIMAN SAZ ـە، باوەرنامەکا فەرمی و باوەرپێکری نینە و جهێ IELTS یان TOEFL ناگریت.',
+                    ar: 'ملاحظة: هذه شهادة إتمام دورة داخل تطبيق ZIMAN SAZ فقط، وليست شهادة رسمية أو معتمدة، وليست بديلاً عن اختبارات IELTS أو TOEFL.',
+                    en: 'Notice: In-app ZIMAN SAZ — زمان ساز course-completion certificate only. Not an official or accredited certificate and not a substitute for IELTS or TOEFL.',
+                  })}
+                </span>
+                <span className="shrink-0">{new Date().toLocaleDateString()}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#009739] hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>{pickUi(uiLang, { ku: 'چاپکردن / PDF', badini: 'چاپکرن / PDF', ar: 'طباعة / حفظ PDF', en: 'Print / Save PDF' })}</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

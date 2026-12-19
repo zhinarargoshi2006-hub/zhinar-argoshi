@@ -1,8 +1,9 @@
 {
-  "name": "kd voice language lab",
-  "description": "kd voice language lab: سیستەمی پێشکەوتووی فێربوونی زمان و تاقیکردنەوەی ئاستی قسەکردن بە دەنگ بە کوردی و ئینگلیزی (kd voice language lab - AI Voice Language Learning & Speaking Assessment)",
+  "name": "ZIMAN SAZ — زمان ساز",
+  "description": "ZIMAN SAZ — زمان ساز: فێربوون و هەڵسەنگاندنی زمان بە دەنگی زیرەک، ١,٠٠٠ قۆناغی CEFR، وەرگێڕ و وێنە-وەرگێڕ بە ١٥ زمان (ZIMAN SAZ Multilingual Language & Voice Learning Academy)",
   "requestFramePermissions": [
-    "microphone"
+    "microphone",
+    "camera"
   ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

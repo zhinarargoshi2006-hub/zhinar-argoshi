@@ -1,653 +1,816 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { UILanguage, TargetLanguage } from '../types';
-import { translateText, TranslationResponse } from '../services/api';
-import { playWordOrSentence, playBase64Audio, stopCurrentAudio, VoiceRecorder } from '../utils/audio';
-import { KurdistanFlag } from './KurdistanFlag';
+import React, { useState, useRef, useEffect } from 'react';
+import { SavedBookmark, TargetLanguage, TranslatorHistoryEntry, UILanguage } from '../types';
 import {
-  Languages,
+  LEARNING_LANGUAGES,
+  getLearningLanguageMeta,
+  pickUi,
+  resolveLanguageDisplayName,
+  resolveTargetLanguageCode,
+} from '../data/languages';
+import { translateText, translateImageCamera, TranslationResponse } from '../services/api';
+import { playWordOrSentence } from '../utils/audio';
+import {
   X,
+  Languages,
+  Camera,
   Volume2,
+  Snail,
+  ArrowLeftRight,
+  ArrowRight,
+  Loader2,
+  Upload,
+  AlertCircle,
   Copy,
   Check,
-  ArrowRightLeft,
-  Mic,
-  Square,
-  Sparkles,
-  RotateCcw,
+  Bookmark,
+  Heart,
+  History,
+  Trash2,
   BookOpen,
-  Stethoscope,
-  Briefcase,
-  GraduationCap,
-  Compass,
-  Zap,
 } from 'lucide-react';
 
 interface RealtimeTranslatorModalProps {
   isOpen: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   uiLang: UILanguage;
-  defaultTargetLang?: TargetLanguage;
+  defaultTargetLang: TargetLanguage;
+  selectedVoice: string;
+  embedded?: boolean;
+  bookmarks?: SavedBookmark[];
+  onToggleBookmark?: (item: SavedBookmark) => void;
+  translatorFavourites?: string[];
+  onToggleTranslatorFavourite?: (normText: string) => void;
+  translatorHistory?: TranslatorHistoryEntry[];
+  onSaveTranslatorHistory?: (entry: Omit<TranslatorHistoryEntry, 'userId'>) => void;
+  onDeleteTranslatorHistory?: (entryId: string) => void;
+  onInspectWord?: (word: string, sourceLang?: TargetLanguage) => void;
 }
 
-type TransLang = 'ku' | 'ar' | 'en';
+function getFriendlyTranslatorError(code: string | undefined, uiLang: UILanguage): string {
+  switch (code) {
+    case 'TEXT_REQUIRED':
+      return pickUi(uiLang, {
+        ku: 'تکایە سەرەتا دەقێک بنووسە بۆ وەرگێڕان.',
+        badini: 'هیڤیە دەستپێکێ دەقەکێ بنڤیسە بۆ وەرگێڕانێ.',
+        ar: 'يرجى كتابة نص أولاً للترجمة.',
+        en: 'Please enter some text to translate.',
+      });
+    case 'IMAGE_REQUIRED':
+      return pickUi(uiLang, {
+        ku: 'تکایە وێنەیەکی ڕوون هەڵبژێرە یان بگرە.',
+        badini: 'هیڤیە وێنەیەکێ ڕوون هەلبژێرە.',
+        ar: 'يرجى اختيار صورة واضحة للنص.',
+        en: 'Please select or capture a clear photo of text.',
+      });
+    case 'CAMERA_NO_TEXT_FOUND':
+      return pickUi(uiLang, {
+        ku: 'هیچ نووسینێکی ڕوون لەم وێنەیەدا نەدۆزرایەوە. تکایە وێنەیەکی نزیکتر و ڕووناکتر بگرە.',
+        badini: 'چ نڤیسینەکا ڕوون د ئەڤی وێنەی دا نەهاتە دیتن. وێنەیەکێ ڕوونتر بگرە.',
+        ar: 'لم يتم العثور على نص واضح في الصورة. يرجى التقاط صورة أوضح بإضاءة جيدة.',
+        en: 'No readable text was found in this photo. Try a clearer, well-lit image.',
+      });
+    case 'NETWORK_UNAVAILABLE':
+      return pickUi(uiLang, {
+        ku: 'پەیوەندی ئینتەرنێت نییە. تکایە پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەرەوە.',
+        badini: 'پەیوەندیا ئینتەرنێتێ نینە. هیڤیە پەیوەندیا خۆ بپشکنە و دووبارە هەول بدە.',
+        ar: 'لا يوجد اتصال بالإنترنت حالياً. يرجى التحقق من الشبكة والمحاولة مجدداً.',
+        en: 'No internet connection detected. Please check your connection and try again.',
+      });
+    case 'CAMERA_TRANSLATION_UNAVAILABLE':
+      return pickUi(uiLang, {
+        ku: 'لەم ساتەدا وەرگێڕانی وێنە سەرکەوتوو نەبوو. تکایە دووبارە هەوڵ بدەرەوە.',
+        badini: 'د ئەڤێ دەمێ دا وەرگێڕانا وێنەی سەرکەفتی نەبوو. هیڤیە دووبارە هەول بدە.',
+        ar: 'تعذرت قراءة وترجمة الصورة الآن. يرجى المحاولة مرة أخرى.',
+        en: 'Could not translate the photo right now. Please try again.',
+      });
+    default:
+      return pickUi(uiLang, {
+        ku: 'لەم ساتەدا وەرگێڕان سەرکەوتوو نەبوو. تکایە کەمێکی تر دووبارە هەوڵ بدەرەوە.',
+        badini: 'نوکە وەرگێڕان سەرکەفتی نەبوو. هیڤیە دەمەکێ دی دووبارە هەول بدە.',
+        ar: 'تعذرت الترجمة في الوقت الحالي. يرجى المحاولة مرة أخرى بعد قليل.',
+        en: 'Translation is unavailable right now. Please try again shortly.',
+      });
+  }
+}
 
 export const RealtimeTranslatorModal: React.FC<RealtimeTranslatorModalProps> = ({
   isOpen,
   onClose,
   uiLang,
-  defaultTargetLang = 'en',
+  defaultTargetLang,
+  selectedVoice,
+  embedded = false,
+  bookmarks = [],
+  onToggleBookmark,
+  translatorFavourites,
+  onToggleTranslatorFavourite,
+  translatorHistory = [],
+  onSaveTranslatorHistory,
+  onDeleteTranslatorHistory,
+  onInspectWord,
 }) => {
-  const isKu = uiLang === 'ku';
-  const isAr = uiLang === 'ar';
-
-  const [sourceLang, setSourceLang] = useState<TransLang | 'auto'>('auto');
-  const [targetLang, setTargetLang] = useState<TransLang>(
-    defaultTargetLang === 'ku' ? 'en' : defaultTargetLang
-  );
+  const [mode, setMode] = useState<'text' | 'camera'>('text');
+  const [sourceLang, setSourceLang] = useState<'auto' | TargetLanguage>('auto');
+  const [targetLang, setTargetLang] = useState<TargetLanguage>(defaultTargetLang);
   const [inputText, setInputText] = useState('');
-  const [domain, setDomain] = useState<string>('medical');
-  const [isLoading, setIsLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<TranslationResponse | null>(null);
+  const [cameraPreview, setCameraPreview] = useState<string | null>(null);
+  const [cameraResult, setCameraResult] = useState<{
+    extractedText: string;
+    translatedText: string;
+    detectedSource: string;
+    phonetic?: string;
+    notes?: string;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-
-  // Voice recording
-  const [isRecording, setIsRecording] = useState(false);
-  const recorderRef = useRef<VoiceRecorder | null>(null);
-  const recognitionRef = useRef<any>(null);
-
-  // Auto-detect input direction
-  const isInputRTL = () => {
-    if (sourceLang === 'ku' || sourceLang === 'ar') return true;
-    if (sourceLang === 'en') return false;
-    // Basic Arabic/Kurdish character regex detection
-    const arabicCharRegex = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
-    return arabicCharRegex.test(inputText);
-  };
-
-  const isTargetRTL = targetLang === 'ku' || targetLang === 'ar';
-
-  // Sample phrases by domain
-  const domainPresets = [
-    {
-      id: 'medical',
-      labelKu: 'پزیشکی و نەخۆشخانە',
-      labelAr: 'المستشفى والطب',
-      labelEn: 'Medical & Hospital',
-      icon: Stethoscope,
-      samples: [
-        {
-          text: 'The patient requires urgent diagnostic blood tests and continuous vitals monitoring.',
-          lang: 'en' as TransLang,
-        },
-        {
-          text: 'نەخۆشەکە بەهۆی تەنگەنەفەسییەوە پێویستی بە تیشکی سنگ و ئۆکسجینی خێرا هەیە.',
-          lang: 'ku' as TransLang,
-        },
-        {
-          text: 'يعاني المريض من ارتفاع حاد في ضغط الدم ويحتاج لمتابعة سريرية فورية.',
-          lang: 'ar' as TransLang,
-        },
-      ],
-    },
-    {
-      id: 'business',
-      labelKu: 'بازرگانی و دارایی',
-      labelAr: 'الأعمال والمالية',
-      labelEn: 'Business & Finance',
-      icon: Briefcase,
-      samples: [
-        {
-          text: 'We are pleased to negotiate the payment milestones and the final contract terms.',
-          lang: 'en' as TransLang,
-        },
-        {
-          text: 'پێویستە پێداچوونەوە بە بودجەی تەرخانکراو و وادەی ڕادەستکردنی پڕۆژەکەدا بکەین.',
-          lang: 'ku' as TransLang,
-        },
-        {
-          text: 'تمت مراجعة دراسة الجدوى الاستثمارية والموافقة على خطة التوسع التجاري.',
-          lang: 'ar' as TransLang,
-        },
-      ],
-    },
-    {
-      id: 'academic',
-      labelKu: 'ئەکادیمی و زانستی',
-      labelAr: 'الأكاديميا والعلوم',
-      labelEn: 'Academic & Science',
-      icon: GraduationCap,
-      samples: [
-        {
-          text: 'The empirical methodology validates our primary hypothesis with high statistical significance.',
-          lang: 'en' as TransLang,
-        },
-        {
-          text: 'توێژینەوەی زانستی و شیاریی تاقیگەیی دەتوانن وەڵامی پرسیارە ئاڵۆزەکان بدەنەوە.',
-          lang: 'ku' as TransLang,
-        },
-        {
-          text: 'تستند الأطروحة الجامعية إلى منهجية تحليلية دقيقة لمقارنة النتائج المعملية.',
-          lang: 'ar' as TransLang,
-        },
-      ],
-    },
-    {
-      id: 'daily',
-      labelKu: 'گفتوگۆی ڕۆژانە',
-      labelAr: 'المحادثة اليومية',
-      labelEn: 'Daily Conversation',
-      icon: Compass,
-      samples: [
-        {
-          text: 'Could you please direct me to the departure gate for the international flight?',
-          lang: 'en' as TransLang,
-        },
-        {
-          text: 'سوپاس بۆ هاوکارییەکانت، زۆر خۆشحاڵ بووم بە بینینت لەم کۆبوونەوەیەدا.',
-          lang: 'ku' as TransLang,
-        },
-        {
-          text: 'أين يمكنني العثور على محطة القطار المركزية الأقرب إلى الفندق؟',
-          lang: 'ar' as TransLang,
-        },
-      ],
-    },
-  ];
-
-  // Quick swap source and target
-  const handleSwapLanguages = () => {
-    if (sourceLang === 'auto') {
-      const detected = (result?.detectedSource as TransLang) || (targetLang === 'en' ? 'ku' : 'en');
-      setSourceLang(targetLang);
-      setTargetLang(detected);
-    } else {
-      const prevSource = sourceLang;
-      setSourceLang(targetLang);
-      setTargetLang(prevSource);
-    }
-
-    if (result && result.translatedText) {
-      setInputText(result.translatedText);
-      setResult(null);
-    }
-  };
-
-  const handleTranslate = async (textToTranslate?: string) => {
-    const textVal = (textToTranslate !== undefined ? textToTranslate : inputText).trim();
-    if (!textVal) return;
-
-    setIsLoading(true);
-    stopCurrentAudio();
-
+  const [favouriteTexts, setFavouriteTexts] = useState<string[]>(() => {
+    if (translatorFavourites) return translatorFavourites;
     try {
-      const data = await translateText({
-        text: textVal,
-        sourceLang: sourceLang === 'auto' ? undefined : sourceLang,
-        targetLang,
-        domain,
-        requestAudio: true,
-      });
-      setResult(data);
-    } catch (err) {
-      console.error('Translation error:', err);
-    } finally {
-      setIsLoading(false);
+      const raw = localStorage.getItem('ziman_saz_translator_favs');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
     }
+  });
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (translatorFavourites) {
+      setFavouriteTexts(translatorFavourites);
+    }
+  }, [translatorFavourites]);
+
+  useEffect(() => {
+    setTargetLang(defaultTargetLang);
+  }, [defaultTargetLang]);
+
+  const isTextSaved = (text?: string) => {
+    if (!text) return false;
+    const norm = text.trim().toLowerCase();
+    return bookmarks.some((b) => b.text.trim().toLowerCase() === norm);
   };
 
-  // Play audio of translation
-  const handlePlayAudio = async () => {
-    if (!result?.translatedText) return;
+  const isTextFavourited = (text?: string) => {
+    if (!text) return false;
+    return favouriteTexts.includes(text.trim().toLowerCase());
+  };
 
-    try {
-      stopCurrentAudio();
-      setIsPlayingAudio(true);
+  const handleSaveTranslation = (translated: string, original: string, phonetic?: string) => {
+    if (!onToggleBookmark || !translated.trim()) return;
+    onToggleBookmark({
+      id: `trans_${Date.now()}`,
+      text: translated.trim(),
+      translation: original.trim(),
+      phonetic,
+      language: targetLang,
+      category: 'Translator',
+      timestamp: Date.now(),
+    });
+  };
 
-      if (result.audioBase64) {
-        await playBase64Audio(result.audioBase64);
-      } else {
-        await playWordOrSentence({
-          text: result.translatedText,
-          lang: targetLang as TargetLanguage,
-          voiceName: 'Kore',
-          speed: 1.0,
+  const handleToggleFavourite = (translated: string, original: string, phonetic?: string) => {
+    if (!translated.trim()) return;
+    const norm = translated.trim().toLowerCase();
+    if (onToggleTranslatorFavourite) {
+      onToggleTranslatorFavourite(norm);
+    }
+    setFavouriteTexts((prev) => {
+      const exists = prev.includes(norm);
+      const next = exists ? prev.filter((item) => item !== norm) : [norm, ...prev].slice(0, 150);
+      try {
+        localStorage.setItem('ziman_saz_translator_favs', JSON.stringify(next));
+      } catch {}
+      if (!exists && onToggleBookmark && !isTextSaved(translated)) {
+        onToggleBookmark({
+          id: `fav_${Date.now()}`,
+          text: translated.trim(),
+          translation: original.trim(),
+          phonetic,
+          language: targetLang,
+          category: 'Favourite',
+          timestamp: Date.now(),
         });
       }
-    } catch (e) {
-      console.warn('Playback error:', e);
-    } finally {
-      setIsPlayingAudio(false);
+      return next;
+    });
+  };
+
+  if (!isOpen && !embedded) return null;
+
+  const targetMeta = getLearningLanguageMeta(targetLang);
+
+  const resolvedDetectedCode =
+    sourceLang !== 'auto'
+      ? sourceLang
+      : resolveTargetLanguageCode(result?.detectedSource);
+
+  const canSwapLanguages = Boolean(resolvedDetectedCode);
+
+  const handleSwapLanguages = () => {
+    if (!resolvedDetectedCode) return;
+    const prevSource = resolvedDetectedCode;
+    const nextInput = result?.translatedText ? result.translatedText : inputText;
+    setSourceLang(targetLang);
+    setTargetLang(prevSource);
+    setInputText(nextInput);
+    setResult(null);
+    setErrorMsg(null);
+  };
+
+  const handleTranslate = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!inputText.trim()) {
+      setErrorMsg(getFriendlyTranslatorError('TEXT_REQUIRED', uiLang));
+      return;
     }
-  };
-
-  // Copy to clipboard
-  const handleCopy = () => {
-    if (!result?.translatedText) return;
-    navigator.clipboard.writeText(result.translatedText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  // Speech recording input
-  const startRecording = async () => {
+    if (loading) return;
+    setLoading(true);
+    setErrorMsg(null);
     try {
-      stopCurrentAudio();
-      setIsRecording(true);
-
-      const recorder = new VoiceRecorder();
-      recorderRef.current = recorder;
-      await recorder.start();
-
-      // Web Speech recognition for real-time transcription if supported
-      const SpeechRecognition =
-        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-      if (SpeechRecognition) {
-        const recognition = new SpeechRecognition();
-        recognitionRef.current = recognition;
-        recognition.continuous = true;
-        recognition.interimResults = true;
-        recognition.lang =
-          sourceLang === 'ar' ? 'ar-SA' : sourceLang === 'ku' ? 'ku' : 'en-US';
-
-        recognition.onresult = (event: any) => {
-          let str = '';
-          for (let i = 0; i < event.results.length; i++) {
-            str += event.results[i][0].transcript + ' ';
-          }
-          if (str.trim()) {
-            setInputText(str.trim());
-          }
-        };
-
-        try {
-          recognition.start();
-        } catch (e) {}
+      const data = await translateText({
+        text: inputText.trim(),
+        sourceLang,
+        targetLang,
+        requestAudio: false,
+      });
+      setResult(data);
+      if (onSaveTranslatorHistory) {
+        onSaveTranslatorHistory({
+          id: `th_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          sourceLang,
+          targetLang,
+          sourceText: inputText.trim(),
+          translatedText: data.translatedText,
+          phonetic: data.phonetic,
+          timestamp: Date.now(),
+        });
       }
-    } catch (e) {
-      console.error('Microphone recording error:', e);
-      setIsRecording(false);
+    } catch (err: any) {
+      setErrorMsg(getFriendlyTranslatorError(err?.message, uiLang));
+    } finally {
+      setLoading(false);
     }
   };
 
-  const stopRecording = async () => {
-    setIsRecording(false);
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch (e) {}
-    }
+  const handleImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setCameraResult(null);
+    setLoading(true);
 
-    if (recorderRef.current) {
+    const reader = new FileReader();
+    reader.onloadend = async () => {
       try {
-        await recorderRef.current.stop();
-      } catch (e) {}
-    }
+        const dataUrl = reader.result as string;
+        setCameraPreview(dataUrl);
+        const [header, base64] = dataUrl.split(',');
+        const mimeMatch = header?.match(/data:([^;]+);/);
+        const mimeType = mimeMatch ? mimeMatch[1] : file.type || 'image/jpeg';
 
-    // Auto-translate if text was captured
-    setTimeout(() => {
-      handleTranslate();
-    }, 400);
+        const resp = await translateImageCamera({
+          imageBase64: base64,
+          mimeType,
+          targetLang,
+          uiLang,
+        });
+        setCameraResult(resp);
+        if (onSaveTranslatorHistory) {
+          onSaveTranslatorHistory({
+            id: `th_cam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            sourceLang: 'auto',
+            targetLang,
+            sourceText: resp.extractedText,
+            translatedText: resp.translatedText,
+            phonetic: resp.phonetic,
+            timestamp: Date.now(),
+          });
+        }
+      } catch (err: any) {
+        setErrorMsg(getFriendlyTranslatorError(err?.message, uiLang));
+      } finally {
+        setLoading(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
-  if (!isOpen) return null;
+  const handleCopy = (textToCopy: string) => {
+    navigator.clipboard?.writeText(textToCopy).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]">
-        {/* Header Bar */}
-        <div className="p-4 sm:p-5 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-emerald-500/20 to-teal-500/20 border border-emerald-500/40 text-emerald-400">
-              <Languages className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <span>{isKu ? 'وەرگێڕی ڕاستەوخۆ و وردی دەنگی' : isAr ? 'المترجم الصوتي فائق الدقة' : 'High-Precision Voice Translator'}</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/30">
-                  AI + TTS
-                </span>
-              </h2>
-              <p className="text-xs text-slate-400">
-                {isKu
-                  ? 'وەرگێڕانی دەستبەجێ لە نێوان کوردی، ئینگلیزی و عەرەبی بە جیاکردنەوەی تەواوی LTR و RTL'
-                  : isAr
-                  ? 'ترجمة فورية فائقة الدقة بين الكوردية والعربية والإنجليزية مع فصل اتجاهات الكتابة'
-                  : 'Instant translation between Kurdish, Arabic & English with strict RTL/LTR isolation'}
-              </p>
-            </div>
-          </div>
-
+  const innerContent = (
+    <div
+      className={
+        embedded
+          ? 'w-full min-h-[calc(100dvh-10rem)] rounded-2xl sm:rounded-3xl bg-white dark:bg-[#14213D] border border-slate-200 dark:border-slate-700 shadow-sm p-4 sm:p-6 space-y-4 text-slate-900 dark:text-slate-100'
+          : 'w-full h-full sm:h-auto sm:max-w-2xl sm:max-h-[92dvh] overflow-y-auto sm:rounded-3xl bg-white dark:bg-[#14213D] sm:border border-slate-200 dark:border-slate-700 shadow-2xl p-4 sm:p-6 pb-8 space-y-4 text-slate-900 dark:text-slate-100'
+      }
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <Languages className="w-5 h-5 text-[#009739] shrink-0" />
+          <h2 className="text-base sm:text-lg font-black wrap-safe">
+            {pickUi(uiLang, {
+              ku: 'وەرگێڕی خێرا و کامێرا (١٥ زمان)',
+              badini: 'وەرگێڕا بلەز و کامێرا (١٥ زمان)',
+              ar: 'المترجم الفوري والكاميرا (١٥ لغة)',
+              en: '15-Language & Camera Translator',
+            })}
+          </h2>
+        </div>
+        {!embedded && onClose && (
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
-            title={isKu ? 'داخستن' : isAr ? 'إغلاق' : 'Close'}
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
+        )}
+      </div>
 
-        {/* Translation Controls Bar */}
-        <div className="px-4 sm:px-6 py-3 bg-slate-950/60 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-          {/* Language Selector Controls */}
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Source Language */}
-            <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
-              <span className="text-slate-400 font-semibold">{isKu ? 'لە:' : isAr ? 'من:' : 'From:'}</span>
-              <select
-                value={sourceLang}
-                onChange={(e) => setSourceLang(e.target.value as any)}
-                className="bg-transparent text-white font-bold focus:outline-none cursor-pointer"
-              >
-                <option value="auto" className="bg-slate-900">{isKu ? 'خۆکار (Auto)' : isAr ? 'تلقائي' : 'Auto Detect'}</option>
-                <option value="ku" className="bg-slate-900">☀️ کوردی (Sorani)</option>
-                <option value="en" className="bg-slate-900">🇬🇧 English</option>
-                <option value="ar" className="bg-slate-900">🇸🇦 العربية</option>
-              </select>
-            </div>
+      {/* Text vs Camera Tabs */}
+      <div className="grid grid-cols-2 gap-2 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl">
+        <button
+          type="button"
+          onClick={() => {
+            setMode('text');
+            setErrorMsg(null);
+          }}
+          className={`flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+            mode === 'text'
+              ? 'bg-[#0F172A] dark:bg-[#FFD100] text-white dark:text-[#0B132B]'
+              : 'text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Languages className="w-4 h-4 shrink-0" />
+          <span>{pickUi(uiLang, { ku: 'وەرگێڕانی دەق', badini: 'وەرگێڕانا دەقی', ar: 'ترجمة النصوص', en: 'Text Translator' })}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMode('camera');
+            setErrorMsg(null);
+          }}
+          className={`flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-black cursor-pointer transition-colors ${
+            mode === 'camera'
+              ? 'bg-[#009739] text-white'
+              : 'text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Camera className="w-4 h-4 shrink-0" />
+          <span>{pickUi(uiLang, { ku: 'وەرگێڕانی کامێرا', badini: 'وەرگێڕانا کامێرایێ', ar: 'ترجمة الكاميرا', en: 'Camera Scan' })}</span>
+        </button>
+      </div>
 
-            {/* Swap Button */}
-            <button
-              onClick={handleSwapLanguages}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-emerald-600/30 border border-slate-700 hover:border-emerald-500/50 text-slate-300 hover:text-emerald-300 transition-colors cursor-pointer"
-              title={isKu ? 'گۆڕینەوەی زمانەکان' : isAr ? 'تبديل اللغات' : 'Swap Languages'}
+      {/* Language Selector Row */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        {mode === 'text' && (
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <select
+              value={sourceLang}
+              onChange={(e) => {
+                setSourceLang(e.target.value as 'auto' | TargetLanguage);
+                setResult(null);
+                setErrorMsg(null);
+              }}
+              className="flex-1 min-w-0 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs sm:text-sm font-bold"
             >
-              <ArrowRightLeft className="w-4 h-4" />
+              <option value="auto">
+                {pickUi(uiLang, { ku: 'دیاریکردنی خۆکار', badini: 'دیارکرنا خۆکار', ar: 'كشف تلقائي للغة', en: 'Auto-Detect' })}
+              </option>
+              {LEARNING_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.nativeName} ({l.names[uiLang]})
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleSwapLanguages}
+              disabled={!canSwapLanguages}
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer disabled:opacity-40 shrink-0"
+              title="Swap languages"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
             </button>
-
-            {/* Target Language */}
-            <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
-              <span className="text-slate-400 font-semibold">{isKu ? 'بۆ:' : isAr ? 'إلى:' : 'To:'}</span>
-              <select
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value as TransLang)}
-                className="bg-transparent text-emerald-400 font-bold focus:outline-none cursor-pointer"
-              >
-                <option value="ku" className="bg-slate-900">☀️ کوردی (Sorani)</option>
-                <option value="en" className="bg-slate-900">🇬🇧 English</option>
-                <option value="ar" className="bg-slate-900">🇸🇦 العربية</option>
-              </select>
-            </div>
           </div>
+        )}
 
-          {/* Domain Category Selector */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            <span className="text-[11px] text-slate-400 font-semibold">{isKu ? 'بوار:' : isAr ? 'المجال:' : 'Domain:'}</span>
-            {domainPresets.map((dp) => {
-              const Icon = dp.icon;
-              const isActive = domain === dp.id;
-              return (
-                <button
-                  key={dp.id}
-                  onClick={() => setDomain(dp.id)}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                    isActive
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
-                      : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
-                  }`}
-                >
-                  <Icon className="w-3 h-3" />
-                  <span>{isKu ? dp.labelKu : isAr ? dp.labelAr : dp.labelEn}</span>
-                </button>
-              );
-            })}
-          </div>
+        <select
+          value={targetLang}
+          onChange={(e) => {
+            setTargetLang(e.target.value as TargetLanguage);
+            setResult(null);
+            setErrorMsg(null);
+          }}
+          className="flex-1 min-w-0 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 text-xs sm:text-sm font-bold"
+        >
+          {LEARNING_LANGUAGES.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.nativeName} ({l.names[uiLang]})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-700 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-bold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span className="wrap-safe">{errorMsg}</span>
         </div>
+      )}
 
-        {/* Main Translator Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
-          {/* Two-Pane Input & Result Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Input Box Pane */}
-            <div className="flex flex-col bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-                <span>{isKu ? 'دەقی سەرچاوە بۆ وەرگێڕان:' : isAr ? 'النص الأصلي:' : 'Original Text:'}</span>
-                <span className="text-[11px] text-slate-500 font-mono">{inputText.length} chars</span>
-              </div>
+      {mode === 'text' ? (
+        <form onSubmit={handleTranslate} className="space-y-4">
+          <textarea
+            rows={4}
+            value={inputText}
+            onChange={(e) => {
+              setInputText(e.target.value);
+              if (result) setResult(null);
+              if (errorMsg) setErrorMsg(null);
+            }}
+            placeholder={pickUi(uiLang, {
+              ku: 'دەقەکەت لێرە بنووسە یان بیلکێنە...',
+              badini: 'دەقێ خۆ ل ڤێرە بنڤیسە...',
+              ar: 'اكتب أو الصق النص هنا للترجمة الفورية...',
+              en: 'Type or paste text to translate completely...',
+            })}
+            className="w-full rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3.5 text-sm sm:text-base wrap-safe focus:outline-none focus:ring-2 focus:ring-[#009739]"
+          />
 
-              {/* Textarea with strict LTR / RTL direction based on language */}
-              <textarea
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                    handleTranslate();
-                  }
-                }}
-                dir={isInputRTL() ? 'rtl' : 'ltr'}
-                style={{ direction: isInputRTL() ? 'rtl' : 'ltr', textAlign: isInputRTL() ? 'right' : 'left' }}
-                placeholder={
-                  isKu
-                    ? 'هەر وشە، ڕستە، یان تێکستێک لێرە بنووسە یان مایکەکە داگرە بۆ قسەکردن...'
-                    : isAr
-                    ? 'اكتب أي كلمة أو جملة أو نص هنا أو اضغط الميكروفون للتحدث...'
-                    : 'Type any word, sentence, or phrase here or click mic to speak...'
-                }
-                rows={5}
-                className={`w-full p-3 rounded-xl bg-slate-900/90 border border-slate-700/80 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 leading-relaxed resize-none ${
-                  isInputRTL() ? 'force-rtl font-sans' : 'force-ltr'
-                }`}
-              />
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full min-h-[48px] py-3 rounded-2xl bg-[#009739] hover:bg-emerald-700 text-white text-sm sm:text-base font-black flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {loading && <Loader2 className="w-5 h-5 animate-spin" />}
+            <span>
+              {loading
+                ? pickUi(uiLang, { ku: 'وەرگێڕان لە کاردایە...', badini: 'وەرگێڕان ل کاریدایە...', ar: 'جارٍ الترجمة الكاملة...', en: 'Translating...' })
+                : pickUi(uiLang, { ku: 'وەرگێڕانی تەواو', badini: 'وەرگێڕانا تەمام', ar: 'ترجمة كاملة', en: 'Translate Completely' })}
+            </span>
+          </button>
 
-              {/* Input Action Buttons */}
-              <div className="flex items-center justify-between pt-1">
+          {loading && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-700/60 text-[#009739] dark:text-emerald-300 text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 animate-pulse">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>
+                {pickUi(uiLang, {
+                  ku: 'تکایە چاوەڕێ بە، وەرگێڕانی تەواو ئامادە دەکرێت...',
+                  badini: 'هیڤیە چاڤەڕێ بە، وەرگێڕانا تەمام تێتە بەرهەڤکرن...',
+                  ar: 'يرجى الانتظار، جارٍ تجهيز الترجمة الكاملة...',
+                  en: 'Please wait, preparing complete translation...',
+                })}
+              </span>
+            </div>
+          )}
+
+          {result && (
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  dir="ltr"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 text-xs font-bold text-[#009739] dark:text-emerald-400"
+                >
+                  <span>
+                    {sourceLang !== 'auto'
+                      ? getLearningLanguageMeta(sourceLang).names[uiLang]
+                      : resolveLanguageDisplayName(result.detectedSource, uiLang)}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  <span>{targetMeta.names[uiLang]}</span>
+                </div>
                 <div className="flex items-center gap-1.5">
                   <button
-                    onClick={isRecording ? stopRecording : startRecording}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      isRecording
-                        ? 'bg-red-500 text-white animate-pulse'
-                        : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700'
-                    }`}
-                    title={isRecording ? 'Stop Recording' : 'Speak via Microphone'}
+                    type="button"
+                    onClick={() => playWordOrSentence(result.translatedText, targetLang, 1.0, selectedVoice)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/15 text-[#009739] dark:text-emerald-400 text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
-                    {isRecording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-3.5 h-3.5 text-emerald-400" />}
-                    <span>{isRecording ? (isKu ? 'تۆمارکردن...' : isAr ? 'جاري التسجيل...' : 'Recording...') : (isKu ? 'دەنگ' : isAr ? 'تحدث' : 'Speak')}</span>
+                    <Volume2 className="w-4 h-4" />
+                    <span>{pickUi(uiLang, { ku: 'دەنگ', badini: 'دەنگ', ar: 'استماع', en: 'Listen' })}</span>
                   </button>
-
-                  {inputText && (
+                  <button
+                    type="button"
+                    onClick={() => playWordOrSentence(result.translatedText, targetLang, 0.65, selectedVoice)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-700 dark:text-[#FFD100] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Snail className="w-4 h-4" />
+                    <span>{pickUi(uiLang, { ku: 'هێواش', badini: 'هێدی', ar: 'بطيء', en: 'Slow' })}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(result.translatedText)}
+                    className="min-w-[40px] min-h-[40px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center cursor-pointer"
+                    aria-label="Copy"
+                  >
+                    {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                  {onToggleBookmark && (
                     <button
-                      onClick={() => setInputText('')}
-                      className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white text-xs cursor-pointer"
-                      title={isKu ? 'سڕینەوە' : isAr ? 'مسح' : 'Clear'}
+                      type="button"
+                      onClick={() =>
+                        handleSaveTranslation(result.translatedText, inputText, result.phonetic)
+                      }
+                      className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                        isTextSaved(result.translatedText)
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-[#009739] dark:text-emerald-300'
+                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                      aria-label="Save translation"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
+                      <Bookmark
+                        className={`w-4 h-4 ${isTextSaved(result.translatedText) ? 'fill-current' : ''}`}
+                      />
+                      <span className="hidden sm:inline">
+                        {pickUi(uiLang, { ku: 'پاشەکەوت', badini: 'پاشەکەوت', ar: 'حفظ', en: 'Save' })}
+                      </span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleFavourite(result.translatedText, inputText, result.phonetic)
+                    }
+                    className={`min-w-[40px] min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                      isTextFavourited(result.translatedText)
+                        ? 'bg-rose-500/15 border-rose-400/50 text-rose-500'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                    aria-label="Favourite translation"
+                  >
+                    <Heart
+                      className={`w-4 h-4 ${isTextFavourited(result.translatedText) ? 'fill-current' : ''}`}
+                    />
+                  </button>
                 </div>
-
-                <button
-                  onClick={() => handleTranslate()}
-                  disabled={isLoading || !inputText.trim()}
-                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold text-xs disabled:opacity-50 transition-all cursor-pointer shadow-md shadow-emerald-950/40"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{isLoading ? (isKu ? 'وەرگێڕان...' : isAr ? 'جاري الترجمة...' : 'Translating...') : (isKu ? 'وەرگێڕان' : isAr ? 'ترجم الآن' : 'Translate')}</span>
-                </button>
               </div>
-            </div>
 
-            {/* Result Box Pane */}
-            <div className="flex flex-col bg-slate-950/70 border border-slate-800 rounded-2xl p-4 space-y-3 relative">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-                <span className="flex items-center gap-1.5 text-emerald-400">
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{isKu ? 'دەقی وەرگێڕاو:' : isAr ? 'الترجمة المعتمدة:' : 'Translation Result:'}</span>
-                </span>
-                {result?.detectedSource && (
-                  <span className="text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 font-mono">
-                    {result.detectedSource.toUpperCase()} → {targetLang.toUpperCase()}
+              <p
+                dir={targetMeta.isRTL ? 'rtl' : 'ltr'}
+                className="text-base sm:text-lg font-black leading-relaxed wrap-safe isolate-bidi"
+              >
+                {result.translatedText}
+              </p>
+
+              {result.phonetic && (
+                <p dir="ltr" className="text-xs font-mono text-slate-500 dark:text-slate-400 wrap-safe">
+                  {result.phonetic}
+                </p>
+              )}
+
+              {result.alternativeTranslations && result.alternativeTranslations.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">
+                    {pickUi(uiLang, { ku: 'واتای هاوشێوە:', badini: 'رامانێن دی:', ar: 'صياغات بديلة:', en: 'Alternatives:' })}
                   </span>
-                )}
-              </div>
-
-              {/* Translation Display with strict LTR or RTL */}
-              <div className="flex-1 min-h-[120px] p-3.5 rounded-xl bg-slate-900/90 border border-slate-700/80 flex flex-col justify-between">
-                {isLoading ? (
-                  <div className="flex items-center justify-center h-full py-8 text-emerald-400 gap-2">
-                    <Sparkles className="w-5 h-5 animate-spin" />
-                    <span className="text-xs font-semibold">{isKu ? 'خەریکی وەرگێڕانی وردین...' : isAr ? 'جاري التحليل والترجمة...' : 'Translating with AI accuracy...'}</span>
-                  </div>
-                ) : result?.translatedText ? (
-                  <div className="space-y-3">
-                    {/* The Translated Text with strict isolated direction */}
-                    <div
-                      dir={isTargetRTL ? 'rtl' : 'ltr'}
-                      style={{ direction: isTargetRTL ? 'rtl' : 'ltr', textAlign: isTargetRTL ? 'right' : 'left' }}
-                      className={`text-base sm:text-lg font-bold text-white leading-relaxed ${
-                        isTargetRTL ? 'force-rtl font-sans' : 'force-ltr'
-                      }`}
-                    >
-                      {result.translatedText}
-                    </div>
-
-                    {/* Phonetic Pronunciation Guide */}
-                    {result.phonetic && (
-                      <div
-                        dir="ltr"
-                        style={{ direction: 'ltr', textAlign: 'left' }}
-                        className="text-xs font-mono text-emerald-400/90 bg-slate-950/80 border border-slate-800 px-2.5 py-1.5 rounded-lg force-ltr"
-                      >
-                        /{result.phonetic}/
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-center h-full py-8 text-slate-500 text-xs">
-                    {isKu ? 'دەقەکەت بنووسە و دوگمەی وەرگێڕان دابگرە' : isAr ? 'أدخل النص واضغط على زر الترجمة' : 'Enter text above to translate'}
-                  </div>
-                )}
-
-                {/* Result Toolbar */}
-                {result?.translatedText && (
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-800/80 mt-2">
-                    <button
-                      onClick={handlePlayAudio}
-                      disabled={isPlayingAudio}
-                      className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                      title={isKu ? 'گوێگرتن لە دەنگ' : isAr ? 'استماع للنطق' : 'Listen'}
-                    >
-                      <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{isPlayingAudio ? (isKu ? 'پەخشکردن...' : isAr ? 'تشغيل...' : 'Playing...') : (isKu ? 'گوێگرتن' : isAr ? 'استمع' : 'Listen')}</span>
-                    </button>
-
-                    <button
-                      onClick={handleCopy}
-                      className="flex items-center gap-1 px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
-                      title={isKu ? 'لەبەرگرتنەوە' : isAr ? 'نسخ' : 'Copy'}
-                    >
-                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copied ? (isKu ? 'لەبەرگیرایەوە' : isAr ? 'تم النسخ' : 'Copied') : (isKu ? 'کۆپیکردن' : isAr ? 'نسخ' : 'Copy')}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Detailed Word-by-Word Breakdown & Example Sentences */}
-          {result && (result.wordBreakdown || result.exampleSentences) && (
-            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-              {/* Word breakdown */}
-              {result.wordBreakdown && result.wordBreakdown.length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{isKu ? 'شیکاریی وشەکان و واتا:' : isAr ? 'التحليل المعجمي للمفردات:' : 'Lexical & Word Breakdown:'}</span>
-                  </span>
-
-                  <div className="flex flex-wrap gap-2">
-                    {result.wordBreakdown.map((wb, idx) => (
-                      <div
-                        key={idx}
-                        className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center gap-2 text-xs"
-                      >
-                        <span className="font-bold text-slate-200">{wb.original}</span>
-                        <span className="text-slate-500">→</span>
-                        <span className="font-bold text-emerald-400">{wb.translated}</span>
-                        {wb.partOfSpeech && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
-                            {wb.partOfSpeech}
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                  {result.alternativeTranslations.map((alt, i) => (
+                    <p key={i} dir={targetMeta.isRTL ? 'rtl' : 'ltr'} className="text-xs font-bold text-slate-700 dark:text-slate-300 wrap-safe">
+                      • {alt}
+                    </p>
+                  ))}
                 </div>
               )}
 
-              {/* Example sentences */}
-              {result.exampleSentences && result.exampleSentences.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                  <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{isKu ? 'نموونەی ڕاستەقینە لە ڕستەدا:' : isAr ? 'أمثلة عملية في سياق الجمل:' : 'Real-world Context Examples:'}</span>
+              {result.wordBreakdown && result.wordBreakdown.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">
+                    {pickUi(uiLang, { ku: 'شیکردنەوەی وشەکان (کلیک بکە بۆ فەرهەنگ):', badini: 'شیکارکرنا پەیڤان (پەنجێ بنێ):', ar: 'تفصيل الكلمات (اضغط للقاموس):', en: 'Word Breakdown (Tap to look up):' })}
                   </span>
-
-                  <div className="space-y-2">
-                    {result.exampleSentences.map((ex, idx) => (
-                      <div
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {result.wordBreakdown.map((wb, idx) => (
+                      <button
                         key={idx}
-                        className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1 text-xs"
+                        type="button"
+                        onClick={() => onInspectWord && onInspectWord(wb.translated, targetLang)}
+                        className="px-3 py-2 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:border-[#009739] text-xs flex items-center justify-between gap-2 cursor-pointer text-start"
                       >
-                        <div
-                          dir="ltr"
-                          style={{ direction: 'ltr', textAlign: 'left' }}
-                          className="text-slate-200 font-semibold force-ltr"
-                        >
-                          "{ex.source}"
-                        </div>
-                        <div
-                          dir="rtl"
-                          style={{ direction: 'rtl', textAlign: 'right' }}
-                          className="text-emerald-300 force-rtl"
-                        >
-                          "{ex.target}"
-                        </div>
-                      </div>
+                        <span className="font-bold wrap-safe">{wb.original}</span>
+                        <span className="text-[#009739] dark:text-emerald-400 font-bold wrap-safe flex items-center gap-1">
+                          {wb.translated}
+                          {onInspectWord && <BookOpen className="w-3 h-3 shrink-0 opacity-70" />}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 </div>
               )}
             </div>
           )}
+        </form>
+      ) : (
+        <div className="space-y-4">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleImageSelected}
+            className="hidden"
+          />
+          <div className="p-6 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-center space-y-3">
+            <Camera className="w-10 h-10 mx-auto text-[#009739]" />
+            <p className="text-xs sm:text-sm font-bold wrap-safe">
+              {pickUi(uiLang, {
+                ku: 'وێنەی هەر نووسین، تابلۆ، یان پەڕەیەک بگرە بۆ وەرگێڕانی ڕاستەوخۆ',
+                badini: 'وێنێ هەر نڤیسین یان پەڕەیەکێ بگرە بۆ وەرگێڕانا ئێکسەر',
+                ar: 'التقط صورة لأي نص أو لافتة أو كتاب لترجمته فوراً',
+                en: 'Snap or upload a photo of any printed or handwritten text to translate it',
+              })}
+            </p>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[48px] px-5 py-2.5 rounded-2xl bg-[#009739] hover:bg-emerald-700 text-white text-xs sm:text-sm font-black inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              <span>
+                {loading
+                  ? pickUi(uiLang, { ku: 'شیکردنەوەی وێنە...', badini: 'شیکارکرنا وێنەی...', ar: 'جارٍ قراءة الصورة...', en: 'Reading & Translating...' })
+                  : pickUi(uiLang, { ku: 'کردنەوەی کامێرا / هەڵبژاردنی وێنە', badini: 'ڤەکرنا کامێرا / هەلبژارتنا وێنەی', ar: 'فتح الكاميرا / اختيار صورة', en: 'Open Camera / Choose Photo' })}
+              </span>
+            </button>
+          </div>
 
-          {/* Preset Sample Phrases for Quick Exploration */}
-          <div className="space-y-2">
-            <span className="text-xs font-bold text-slate-400 block">
-              {isKu ? 'ڕستەی ئامادەکراو بۆ تاقیکردنەوەی خێرا (کلیک بکە بۆ وەرگێڕان):' : isAr ? 'جمل نموذجية للاختبار الفوري:' : 'Quick Domain Phrases to Test:'}
-            </span>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {domainPresets
-                .find((d) => d.id === domain)
-                ?.samples.map((sample, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => {
-                      setInputText(sample.text);
-                      setSourceLang(sample.lang);
-                      setTargetLang(sample.lang === 'ku' ? 'en' : 'ku');
-                      handleTranslate(sample.text);
-                    }}
-                    className="p-2.5 rounded-xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 text-start text-xs text-slate-300 hover:text-white transition-all cursor-pointer flex items-center justify-between gap-2"
-                  >
-                    <span
-                      dir={sample.lang === 'ku' || sample.lang === 'ar' ? 'rtl' : 'ltr'}
-                      className={`truncate ${sample.lang === 'ku' || sample.lang === 'ar' ? 'force-rtl' : 'force-ltr'}`}
-                    >
-                      "{sample.text}"
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-400 uppercase shrink-0 font-mono">
-                      {sample.lang}
-                    </span>
-                  </button>
-                ))}
+          {cameraPreview && (
+            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 max-h-52 flex items-center justify-center bg-black/5">
+              <img src={cameraPreview} alt="Captured text" className="max-h-52 object-contain" />
             </div>
+          )}
+
+          {cameraResult && (
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-3">
+              <div>
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                  {pickUi(uiLang, { ku: 'دەقی خوێندراو لە وێنەکەدا:', badini: 'دەقێ خواندی د وێنەی دا:', ar: 'النص المستخرج:', en: 'Extracted Text:' })} ({cameraResult.detectedSource})
+                </span>
+                <p className="text-xs sm:text-sm font-bold mt-1 wrap-safe">{cameraResult.extractedText}</p>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#009739] dark:text-emerald-400">
+                    {pickUi(uiLang, { ku: 'وەرگێڕانی تەواو:', badini: 'وەرگێڕانا تەمام:', ar: 'الترجمة الكاملة:', en: 'Translation:' })}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => playWordOrSentence(cameraResult.translatedText, targetLang, 1.0, selectedVoice)}
+                      className="min-h-[40px] px-3 py-1 rounded-xl bg-emerald-500/15 text-[#009739] dark:text-emerald-400 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                      <span>{pickUi(uiLang, { ku: 'دەنگ', badini: 'دەنگ', ar: 'نطق', en: 'Speak' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => playWordOrSentence(cameraResult.translatedText, targetLang, 0.65, selectedVoice)}
+                      className="min-h-[40px] px-3 py-1 rounded-xl bg-amber-500/15 text-amber-700 dark:text-[#FFD100] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Snail className="w-4 h-4" />
+                      <span>{pickUi(uiLang, { ku: 'هێواش', badini: 'هێدی', ar: 'بطيء', en: 'Slow' })}</span>
+                    </button>
+                    {onToggleBookmark && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSaveTranslation(
+                            cameraResult.translatedText,
+                            cameraResult.extractedText,
+                            cameraResult.phonetic
+                          )
+                        }
+                        className={`min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center cursor-pointer ${
+                          isTextSaved(cameraResult.translatedText)
+                            ? 'bg-emerald-500/20 border-emerald-500/50 text-[#009739] dark:text-emerald-300'
+                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                        }`}
+                        aria-label="Save camera translation"
+                      >
+                        <Bookmark
+                          className={`w-4 h-4 ${isTextSaved(cameraResult.translatedText) ? 'fill-current' : ''}`}
+                        />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleToggleFavourite(
+                          cameraResult.translatedText,
+                          cameraResult.extractedText,
+                          cameraResult.phonetic
+                        )
+                      }
+                      className={`min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center cursor-pointer ${
+                        isTextFavourited(cameraResult.translatedText)
+                          ? 'bg-rose-500/15 border-rose-400/50 text-rose-500'
+                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                      }`}
+                      aria-label="Favourite camera translation"
+                    >
+                      <Heart
+                        className={`w-4 h-4 ${isTextFavourited(cameraResult.translatedText) ? 'fill-current' : ''}`}
+                      />
+                    </button>
+                  </div>
+                </div>
+                <p dir={targetMeta.isRTL ? 'rtl' : 'ltr'} className="text-base sm:text-lg font-black wrap-safe isolate-bidi">
+                  {cameraResult.translatedText}
+                </p>
+                {cameraResult.notes && (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 wrap-safe">{cameraResult.notes}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Persistent Account Translator History */}
+      {translatorHistory.length > 0 && (
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-black text-slate-500 dark:text-slate-400">
+            <History className="w-4 h-4 text-[#009739]" />
+            <span>
+              {pickUi(uiLang, {
+                ku: 'مێژووی وەرگێڕانە پاشەکەوتکراوەکان',
+                badini: 'مێژوویا وەرگێڕانێن تۆمارکری',
+                ar: 'سجل الترجمات المحفوظ',
+                en: 'Recent Translator History',
+              })}
+            </span>
+          </div>
+          <div className="space-y-2 max-h-56 overflow-y-auto">
+            {translatorHistory.slice(0, 10).map((item) => (
+              <div
+                key={item.id}
+                className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('text');
+                    setInputText(item.sourceText);
+                    setTargetLang(item.targetLang);
+                    setResult({
+                      translatedText: item.translatedText,
+                      detectedSource: String(item.sourceLang || 'auto'),
+                      phonetic: item.phonetic,
+                    });
+                  }}
+                  className="min-w-0 flex-1 text-start cursor-pointer"
+                >
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400 truncate">
+                    {item.sourceText}
+                  </p>
+                  <p className="text-xs sm:text-sm font-black truncate text-[#009739] dark:text-[#FFD100]">
+                    {item.translatedText}
+                  </p>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => playWordOrSentence(item.translatedText, item.targetLang, 1.0, selectedVoice)}
+                    className="min-w-[36px] min-h-[36px] rounded-xl bg-emerald-500/15 text-[#009739] dark:text-emerald-400 flex items-center justify-center cursor-pointer"
+                    aria-label="Listen"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
+                  {onDeleteTranslatorHistory && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTranslatorHistory(item.id)}
+                      className="min-w-[36px] min-h-[36px] rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center cursor-pointer"
+                      aria-label="Delete history entry"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return innerContent;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center sm:p-4">
+      {innerContent}
     </div>
   );
 };

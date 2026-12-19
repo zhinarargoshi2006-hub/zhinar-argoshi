@@ -1,204 +1,132 @@
-import React, { useState } from 'react';
-import { SavedBookmark, UILanguage, TargetLanguage } from '../types';
+import React from 'react';
+import { SavedBookmark, UILanguage } from '../types';
+import { pickUi, getLearningLanguageMeta } from '../data/languages';
 import { playWordOrSentence } from '../utils/audio';
-import {
-  X,
-  Bookmark,
-  Volume2,
-  Trash2,
-  Sparkles,
-  BookOpen,
-  ArrowRight,
-} from 'lucide-react';
+import { X, Volume2, Trash2, Bookmark, Snail } from 'lucide-react';
 
 interface BookmarksModalProps {
   isOpen: boolean;
   onClose: () => void;
   uiLang: UILanguage;
-  targetLang: TargetLanguage;
-  voiceSpeed?: number;
-  selectedVoice?: string;
   bookmarks: SavedBookmark[];
+  selectedVoice: string;
   onRemoveBookmark: (id: string) => void;
-  onClearAllBookmarks?: () => void;
-  onCleanDuplicates?: () => void;
-  onPracticeSentence?: (text: string) => void;
+  onClearAll: () => void;
 }
 
 export const BookmarksModal: React.FC<BookmarksModalProps> = ({
   isOpen,
   onClose,
   uiLang,
-  targetLang,
-  voiceSpeed = 1.0,
-  selectedVoice = 'Kore',
   bookmarks,
+  selectedVoice,
   onRemoveBookmark,
-  onClearAllBookmarks,
-  onCleanDuplicates,
-  onPracticeSentence,
+  onClearAll,
 }) => {
   if (!isOpen) return null;
 
-  const isKu = uiLang === 'ku';
-  const isAr = uiLang === 'ar';
-
-  const displayBookmarks = React.useMemo(() => {
-    const seen = new Set<string>();
-    return bookmarks.filter((bm) => {
-      const key = (bm.text || '').trim().toLowerCase();
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [bookmarks]);
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn">
-      <div className="relative w-full max-w-xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]">
-        {/* Header */}
-        <div className="p-4 sm:p-5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center">
-              <Bookmark className="w-4 h-4 fill-current" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">
-                {isAr ? 'العبارات المفضلة المحفوظة' : isKu ? 'دەستەواژە دڵخوازە پاشەکەوتکراوەکان' : 'Saved Bookmarks & Phrases'}
-              </h3>
-              <p className="text-[10px] text-slate-400">
-                {displayBookmarks.length} {isAr ? 'عبارة محفوظة' : isKu ? 'دەستەواژەی پاشەکەوتکراو' : 'saved items'}
-              </p>
-            </div>
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+      <div className="w-full h-[100dvh] sm:h-auto sm:max-w-xl sm:max-h-[88vh] flex flex-col rounded-none sm:rounded-3xl bg-white dark:bg-[#14213D] border-0 sm:border border-slate-200 dark:border-slate-700 shadow-2xl p-4 sm:p-6 text-slate-900 dark:text-slate-100">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <Bookmark className="w-5 h-5 text-[#009739] shrink-0" />
+            <h2 className="text-base sm:text-lg font-black wrap-safe">
+              {pickUi(uiLang, { ku: 'دڵخوازە پاشەکەوتکراوەکان', badini: 'پەیڤێن دڵخواز', ar: 'العبارات المحفوظة', en: 'Saved Bookmarks' })} ({bookmarks.length})
+            </h2>
           </div>
-
-          <div className="flex items-center gap-2">
-            {onCleanDuplicates && displayBookmarks.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
+            {bookmarks.length > 0 && (
               <button
                 type="button"
-                onClick={onCleanDuplicates}
-                className="text-xs text-amber-400 hover:text-amber-300 font-semibold px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition-all cursor-pointer flex items-center gap-1"
-                title={isAr ? 'حذف أي عبارات مكررة' : isKu ? 'سڕینەوەی شتە دووبارەکان بەبێ کێشە' : 'Remove duplicate bookmarks'}
+                onClick={onClearAll}
+                className="min-h-[44px] text-xs font-bold text-rose-500 hover:text-rose-600 px-3 py-1 cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isAr ? 'إزالة التكرار' : isKu ? 'سڕینەوەی دووبارەکان' : 'Remove duplicates'}</span>
-              </button>
-            )}
-            {onClearAllBookmarks && displayBookmarks.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearAllBookmarks}
-                className="text-xs text-rose-400 hover:text-rose-300 font-semibold px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition-all cursor-pointer flex items-center gap-1"
-                title={isAr ? 'مسح كل المفضلة' : isKu ? 'سڕینەوەی هەمووی' : 'Clear all'}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isAr ? 'مسح الكل' : isKu ? 'سڕینەوەی هەمووی' : 'Clear all'}</span>
+                {pickUi(uiLang, { ku: 'سڕینەوەی گشتی', badini: 'ژێبرنا هەمیان', ar: 'مسح الكل', en: 'Clear All' })}
               </button>
             )}
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-900 text-slate-400 hover:text-white border border-slate-800 cursor-pointer"
+              className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center cursor-pointer"
+              aria-label="Close"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Content list */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 divide-y divide-slate-800/40">
-          {displayBookmarks.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-center mx-auto text-slate-400">
-                <Bookmark className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-semibold text-slate-300">
-                {isAr ? 'لا توجد عبارات محفوظة بعد' : isKu ? 'هیچ دەستەواژەیەک پاشەکەوت نەکراوە' : 'No saved phrases yet'}
+        <div className="flex-1 overflow-y-auto py-4 space-y-3">
+          {bookmarks.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                {pickUi(uiLang, {
+                  ku: 'هێشتا هیچ دەستەواژەیەکت پاشەکەوت نەکردووە.',
+                  badini: 'هێشتا تە چ پەیڤ پاشەکەوت نەکرینە.',
+                  ar: 'لم تحفظ أي عبارات بعد.',
+                  en: 'You have no saved bookmarks yet.',
+                })}
               </p>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                {isAr
-                  ? 'انقر على رمز الإشارة المرجعية بجانب أي عبارة في بنك العبارات لحفظها هنا والتدرب عليها.'
-                  : isKu
-                  ? 'کرتە لە دوگمەی پاشەکەوت بکە لە بانکی دەنگی بۆ خەزنکردنی دەستەواژەکان لێرە.'
-                  : 'Click the bookmark icon on any phrase in the library to save it here for quick practice.'}
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {pickUi(uiLang, {
+                  ku: 'لە بانکی دەستەواژەکان یان مەشقەکاندا نیشانەی پاشەکەوت دابگرە.',
+                  badini: 'د بانکا پەیڤان دا نیشانا پاشەکەوتێ دابگرە.',
+                  ar: 'اضغط على أيقونة الحفظ بجانب أي عبارة لإضافتها هنا.',
+                  en: 'Tap the bookmark icon on any phrase in lessons or phrasebook to save it.',
+                })}
               </p>
             </div>
           ) : (
-            displayBookmarks.map((bm) => (
-              <div key={bm.id} className="pt-3 first:pt-0 flex flex-col justify-between gap-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[9px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-400">
-                        {bm.category}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-mono">
-                        {bm.language.toUpperCase()}
-                      </span>
-                    </div>
-                    <div
-                      dir={bm.language === 'en' ? 'ltr' : 'rtl'}
-                      style={{ direction: bm.language === 'en' ? 'ltr' : 'rtl', textAlign: bm.language === 'en' ? 'left' : 'right' }}
-                      className={`text-xs sm:text-sm font-bold text-white leading-relaxed ${
-                        bm.language === 'en' ? 'force-ltr text-left' : 'force-rtl text-right'
-                      }`}
+            bookmarks.map((bm) => {
+              const langMeta = getLearningLanguageMeta(bm.language);
+              return (
+                <div
+                  key={bm.id}
+                  className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-start justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-[11px] font-bold text-[#009739] dark:text-emerald-400">
+                      {langMeta.names[uiLang]} · {bm.category}
+                    </span>
+                    <p
+                      dir={langMeta.isRTL ? 'rtl' : 'ltr'}
+                      className="text-sm font-black wrap-safe"
                     >
-                      "{bm.text}"
-                    </div>
-                    {bm.translation && (
-                      <div
-                        dir="rtl"
-                        style={{ direction: 'rtl', textAlign: 'right' }}
-                        className="text-xs text-slate-400 mt-1 force-rtl text-right"
-                      >
-                        {bm.translation}
-                      </div>
-                    )}
+                      {bm.text}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 wrap-safe">{bm.translation}</p>
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
-                      onClick={() => playWordOrSentence({ text: bm.text, lang: bm.language, voiceName: selectedVoice, speed: voiceSpeed })}
-                      className="w-8 h-8 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center justify-center transition-all cursor-pointer"
-                      title={isAr ? 'استمع' : isKu ? 'گوێگرتن' : 'Listen'}
+                      type="button"
+                      onClick={() => playWordOrSentence(bm.text, bm.language, 1.0, selectedVoice)}
+                      className="w-8 h-8 rounded-xl bg-emerald-500/15 text-[#009739] dark:text-emerald-400 flex items-center justify-center cursor-pointer"
+                      title="Play normal"
                     >
-                      <Volume2 className="w-3.5 h-3.5" />
+                      <Volume2 className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => onRemoveBookmark(bm.id)}
-                      className="w-8 h-8 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 flex items-center justify-center transition-all cursor-pointer"
-                      title={isAr ? 'حذف' : isKu ? 'سڕینەوە' : 'Remove'}
+                      type="button"
+                      onClick={() => playWordOrSentence(bm.text, bm.language, 0.65, selectedVoice)}
+                      className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-[#FFD100] flex items-center justify-center cursor-pointer"
+                      title="Play slow"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Snail className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveBookmark(bm.id)}
+                      className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center cursor-pointer"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
-
-                {onPracticeSentence && (
-                  <div className="rtl:text-left ltr:text-right">
-                    <button
-                      onClick={() => {
-                        onPracticeSentence(bm.text);
-                        onClose();
-                      }}
-                      className="text-[11px] text-amber-400 hover:underline font-bold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{isAr ? 'التدرب على نطق هذه العبارة' : isKu ? 'مەشقکردن بەم ڕستەیە' : 'Practice speaking this'}</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-3 bg-slate-950 border-t border-slate-800 text-center text-[10px] text-slate-500">
-          {isAr
-            ? 'انقر على أيقونة الإشارة المرجعية في بنك العبارات لحفظ عبارات جديدة بدون تكرار'
-            : isKu
-            ? 'کرتە لە نیشانەی پاشەکەوت بکە لە بانکی دەنگ بۆ زیادکردنی دەستەواژەی نوێ بەبێ دووبارەبوونەوە'
-            : 'Bookmark phrases from the library to save them without duplicates'}
         </div>
       </div>
     </div>
